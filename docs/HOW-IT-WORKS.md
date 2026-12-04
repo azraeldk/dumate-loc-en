@@ -179,6 +179,26 @@ install used for this work: 16 differing bytes in the whole 105 MB archive, at
 pair), which is why 5 sites produce 8 contiguous runs in `diff`. The `<html lang>` sites are a single
 run each because `zh` -> `en` is one adjacent pair.
 
+## Version gate
+
+Unique-literal matching is a good guard, but it is not enough on its own: a future build could rename
+the code around the literal without changing the literal itself, and a length-neutral write into an
+assembly nobody inspected is exactly the kind of change that is hard to notice afterwards. So `patch`
+first reads the identity of the installed app out of `package.json` inside the archive —
+
+```
+name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].commit
+```
+
+— and compares all four with the verified build (`qianfan-desktop-app` 1.0.100, build 585,
+h5 `d326b8150891…`). Any difference aborts before the patch sites are even scanned: no read for
+patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
+has re-checked the literals by hand. `detect` and `status` print the verdict but never write.
+
+The practical consequence: after a DuMate update the interface returns to Chinese and the tool says
+"DIFFERS" instead of half-patching a new assembly. Releases are therefore pinned to builds, one release
+per verified build.
+
 ## What was deliberately left alone
 
 * `build-ts-electron/bridge/ipc/locale/*` — the inert IPC handler. Patching it changes nothing for the
@@ -207,5 +227,16 @@ run each because `zh` -> `en` is one adjacent pair.
 * `patch` (dry run) against the backup: produced the same five absolute offsets as the applied patch.
 * `diff` of patched vs. backup: sizes equal, 16 bytes differ in 8 runs, every run inside a known
   target — no collateral change.
-* SHA256 of the backup equals the recorded hash of the pristine archive.
+* SHA256 of the backup equals the recorded hash of the pristine archive
+  (`3e7391dc8036307afa5c1af9e569e6a70a5e4306d026f23f448a1c2bef7d5aca`).
+* **Version-gate negative test**: a throwaway copy of the pristine archive with `version` rewritten to
+  1.0.101 and the h5 commit last hex digit flipped. `patch --apply` printed both mismatches, exited 1,
+  created no `.bak-orig` next to it, and the Chinese literals in that copy were still intact.
+  `patch --apply --force --allow-unsupported-version` on the same copy then went ahead — the override
+  works, it is not a dead flag.
+* **Reproduction test**: `patch --apply` on an untouched clone of the verified 1.0.100 archive produced
+  an archive whose SHA256 (`e9591cc30bf71c39735cea16993b4f5b5177777ef071e6b3a2515fce968dbf05`) is
+  identical to the live patched `app.asar` — the script reproduces the working manual patch byte for
+  byte, and both files differ from the original only in those 16 bytes.
+* `node --check` on the CLI.
 * Launching the app and confirming the interface renders in English.

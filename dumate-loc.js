@@ -58,6 +58,59 @@ const TARGETS = [
 const FRONTEND_RE = /^frontend\/(.+\.html|static\/js\/.*\.js)$/;
 
 // ---------------------------------------------------------------------------
+// The only build this patch was verified against. patch refuses to write
+// anything when the installed build differs, so a DuMate update can never end
+// up with a patch applied blindly on top of a different assembly.
+// ---------------------------------------------------------------------------
+const VERIFIED = {
+  name: 'qianfan-desktop-app',
+  version: '1.0.100',
+  buildVersion: '585',
+  frontendCommit: 'd326b8150891e415b6bbb5a190a15c6be8d8c51e',
+};
+
+function readAppMeta(archive) {
+  const rec = archive.files.find((f) => f.p === 'package.json');
+  if (!rec) return null;
+  let json;
+  try { json = JSON.parse(archive.read(rec).toString('utf8')); } catch { return null; }
+  const h5 = json.innerVersions && json.innerVersions['qianfan-desktop-h5/BranchPipeline'];
+  return {
+    name: json.name,
+    version: json.version,
+    buildVersion: json.buildVersion != null ? String(json.buildVersion) : undefined,
+    frontendCommit: h5 && h5.commit,
+  };
+}
+
+function checkVersion(meta) {
+  if (!meta) {
+    return { ok: false, mismatches: [['app identity', 'unreadable package.json inside the archive']] };
+  }
+  const mismatches = [];
+  for (const key of ['name', 'version', 'buildVersion', 'frontendCommit']) {
+    if (meta[key] !== VERIFIED[key]) mismatches.push([key, String(meta[key]), VERIFIED[key]]);
+  }
+  return { ok: mismatches.length === 0, mismatches, meta };
+}
+
+function formatVersionCheck(check) {
+  const lines = [];
+  lines.push('verified build : ' + VERIFIED.name + ' ' + VERIFIED.version +
+    ' (build ' + VERIFIED.buildVersion + ', h5 ' + VERIFIED.frontendCommit.slice(0, 12) + ')');
+  if (check.ok) {
+    lines.push('installed build: MATCHES the verified build');
+  } else {
+    lines.push('installed build: DIFFERS from the verified build');
+    for (const m of check.mismatches) {
+      lines.push('   ' + m[0] + ': ' + (m[2] === undefined ? 'n/a (not in archive)' : m[1]) +
+        (m[2] !== undefined ? ' (expected ' + m[2] + ')' : ''));
+    }
+  }
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
 // Minimal read/write access to an asar archive.
 // Layout: uint32 magic(4) | uint32 headerPickleSize | uint32 headerSize |
 //         uint32 headerStringLen | header JSON (4-byte aligned) | file data
@@ -253,19 +306,16 @@ function cmdDetect(opts) {
   console.log('archive size   : ' + archive.size + ' bytes');
   console.log('files in asar  : ' + archive.files.length);
   console.log('data offset    : ' + archive.dataOffset);
-  let meta = null;
-  const pkg = archive.files.find((f) => f.p === 'package.json');
-  if (pkg) {
-    try { meta = JSON.parse(archive.read(pkg).toString('utf8')); } catch { /* tolerate */ }
-  }
-  if (meta) {
-    console.log('app name       : ' + meta.name + '  (description: ' + meta.description + ')');
-    console.log('app version    : ' + meta.version + (meta.buildVersion ? ' (build ' + meta.buildVersion + ')' : ''));
-    if (meta.edition && meta.edition.brand) {
-      console.log('brand          : ' + meta.edition.brand.displayNameEn + ' / ' + meta.edition.brand.displayName);
-    }
-    if (meta.innerVersions && meta.innerVersions['qianfan-desktop-h5/BranchPipeline']) {
-      console.log('h5 commit      : ' + meta.innerVersions['qianfan-desktop-h5/BranchPipeline'].commit);
+  const fullMeta = (() => {
+    const rec = archive.files.find((f) => f.p === 'package.json');
+    if (!rec) return null;
+    try { return JSON.parse(archive.read(rec).toString('utf8')); } catch { return null; }
+  })();
+  console.log(formatVersionCheck(checkVersion(readAppMeta(archive))));
+  if (fullMeta) {
+    console.log('app description: ' + fullMeta.description);
+    if (fullMeta.edition && fullMeta.edition.brand) {
+      console.log('brand          : ' + fullMeta.edition.brand.displayNameEn + ' / ' + fullMeta.edition.brand.displayName);
     }
   }
   const exe = path.join(path.dirname(path.dirname(asarPath)), 'DuMate.exe');
@@ -293,6 +343,7 @@ function cmdDetect(opts) {
 
 function cmdStatus(opts) {
   const archive = new Asar(opts.asar);
+  console.log(formatVersionCheck(checkVersion(readAppMeta(archive))));
   const { resolved } = resolveTargets(archive);
   const rows = resolved.map(describe);
   const w = Math.max(...rows.map((r) => r.id.length));
@@ -308,6 +359,16 @@ function cmdStatus(opts) {
 function cmdPatch(opts) {
   const asarPath = opts.asar;
   const archive = new Asar(asarPath);
+  const vcheck = checkVersion(readAppMeta(archive));
+  console.log(formatVersionCheck(vcheck));
+  if (!vcheck.ok && !opts.allowUnsupported) {
+    console.error('\nRefusing: the installed build differs from the build this patch was verified against.');
+    console.error('Nothing was read for patching, nothing written, no backup created.');
+    console.error('After checking the literals yourself, re-run with --allow-unsupported-version.');
+    archive.close();
+    process.exitCode = 1;
+    return;
+  }
   const { resolved } = resolveTargets(archive);
 
   const plan = [];
@@ -366,7 +427,7 @@ function cmdPatch(opts) {
   const orig = new Asar(bak);
   console.log('  archive size and asar header unchanged : ' + after.sameStructure(orig));
   orig.close();
-  const re = resolveTargets(after).map(describe);
+  const re = resolveTargets(after).resolved.map(describe);
   const w2 = Math.max(...re.map((r) => r.id.length));
   for (const r of re) console.log('  ' + r.id.padEnd(w2) + '  ' + r.state.padEnd(12) + '  ' + r.where);
   const left = re.filter((r) => r.state === 'needs-patch' || r.state === 'mixed').length;
@@ -433,12 +494,13 @@ function cmdDiff(opts) {
 
 // ---------------------------------------------------------------------------
 function parseArgs(argv) {
-  const opts = { apply: false, force: false };
+  const opts = { apply: false, force: false, allowUnsupported: false };
   const args = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply' || a === '-a') opts.apply = true;
     else if (a === '--force' || a === '-f') opts.force = true;
+    else if (a === '--allow-unsupported-version') opts.allowUnsupported = true;
     else if (a === '--asar') opts.asar = argv[++i];
     else if (a.startsWith('--asar=')) opts.asar = a.slice(7);
     else if (a === '--backup') opts.backup = argv[++i];
@@ -461,11 +523,16 @@ const HELP = `dumate-loc-en — DuMate (Baidu) UI language patcher: Chinese -> E
 Usage:
   node dumate-loc.js detect              [--asar <app.asar>]
   node dumate-loc.js status              [--asar <app.asar>]
-  node dumate-loc.js patch   [--apply] [--force] [--asar <app.asar>]
+  node dumate-loc.js patch   [--apply] [--force] [--allow-unsupported-version] [--asar <app.asar>]
   node dumate-loc.js restore [--apply] [--force] [--asar <app.asar>]
   node dumate-loc.js diff                [--asar <app.asar>] [--backup <file>]
 
 Behaviour:
+  * patch checks the installed build (name, version, buildVersion, frontend
+    commit read from package.json inside the archive) against the build this
+    patch was verified against. On any mismatch it changes nothing at all —
+    no scan for patch sites, no write, no backup. Only --allow-unsupported-version
+    overrides that, after you have checked the literals yourself.
   * Every substitution keeps the byte length of the archive, so the asar index
     and all file offsets stay valid — no repacking, no reflow.
   * patch writes app.asar.bak-orig once and never overwrites an existing backup.

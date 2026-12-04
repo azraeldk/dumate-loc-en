@@ -71,6 +71,26 @@ node dumate-loc.js status --asar "D:\path\to\app.asar"   # explicit archive path
 The tool is safe to re-run: it skips sites that are already English and stops with a diagnostic if a
 literal is not found exactly once, instead of guessing.
 
+### Version safety
+
+`patch` reads `name`, `version`, `buildVersion` and the frontend commit out of the `package.json`
+inside the archive and compares them with the build this patch was verified against:
+
+```
+verified build : qianfan-desktop-app 1.0.100 (build 585, h5 d326b8150891)
+installed build: DIFFERS from the verified build
+   version: 1.0.112 (expected 1.0.100)
+   frontendCommit: 0a1b... (expected d326b8150891e415b6bbb5a190a15c6be8d8c51e)
+
+Refusing: the installed build differs from the build this patch was verified against.
+Nothing was read for patching, nothing written, no backup created.
+```
+
+On a mismatch it stops before even scanning for the patch sites — so a DuMate update can never result
+in the patch being applied blindly onto a different assembly. `detect` and `status` stay read-only and
+always print the verdict. If you have checked the literals yourself and want the patch on another
+build anyway, pass `--allow-unsupported-version`; otherwise wait for a release verified against it.
+
 ### Rollback
 
 `patch --apply` copies `app.asar` to `app.asar.bak-orig` **once** and never overwrites an existing
@@ -92,8 +112,10 @@ This patch changes the **interface language only**. Expect these to remain Chine
 
 ### Limitations and risks
 
-* **An update reverts the patch.** DuMate ships `electron-updater`; after an update, run
-  `detect` + `patch --apply` again.
+* **An update reverts the patch.** DuMate ships `electron-updater`, so after an update the interface
+  goes back to Chinese and the patched archive is replaced. At that point `patch` refuses to run
+  against the new build by design — take the newest release that matches it (see **Releases**), or
+  verify the literals yourself and use `--allow-unsupported-version`.
 * **Verified on DuMate 1.0.100 (build 585), frontend commit `d326b8150891`, Windows 11 x64.** Other
   builds can rename the hashed JS chunks; the tool locates targets by literal content, not by fixed
   offsets, but it will report `missing` rather than guess if the code itself is restructured.
@@ -115,6 +137,14 @@ does not attempt it.
 Full investigation write-up, including the dead ends that were ruled out (locale `.pak` files,
 registry keys, per-user config, the in-app settings screen) and the exact byte offsets:
 **[docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md)**.
+
+### Releases
+
+Each release is pinned to one verified DuMate build and is named after it — the first is
+**"English UI patch for DuMate 1.0.100"** (tag `dumate-1.0.100`). The version gate in `patch` accepts
+exactly that build. When DuMate updates and the interface reverts to Chinese, take the newest release
+whose name matches the `version` printed by `node dumate-loc.js detect`; if no release matches yet,
+the build simply has not been verified, and an issue containing your `detect` output is welcome.
 
 ### License
 
@@ -189,6 +219,26 @@ node dumate-loc.js status --asar "D:\path\to\app.asar"   # явный путь �
 Инструмент можно запускать повторно: уже переведённые места он пропускает, а если литерал не
 находится ровно один раз — останавливается с диагностикой, вместо того чтобы угадывать.
 
+### Проверка версии
+
+`patch` читает из `package.json` внутри архива `name`, `version`, `buildVersion` и коммит фронтенда и
+сравнивает их со сборкой, на которой патч проверен:
+
+```
+verified build : qianfan-desktop-app 1.0.100 (build 585, h5 d326b8150891)
+installed build: DIFFERS from the verified build
+   version: 1.0.112 (expected 1.0.100)
+   frontendCommit: 0a1b... (expected d326b8150891e415b6bbb5a190a15c6be8d8c51e)
+
+Refusing: the installed build differs from the build this patch was verified against.
+```
+
+При несовпадении останов происходит до поиска мест патча: ни чтение, ни запись, ни создание резервной
+копии не выполняются. Поэтому обновление DuMate не может привести к случайной установке патча поверх
+другой сборки. `detect` и `status` остаются только для чтения и всегда печатают вердикт. Если вы
+сами сверили литералы и хотите патч на другой сборке — передайте `--allow-unsupported-version`;
+иначе дождитесь релиза, проверенного для неё.
+
 ### Откат
 
 `patch --apply` один раз копирует `app.asar` в `app.asar.bak-orig` и **никогда не перезаписывает**
@@ -210,8 +260,10 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 
 ### Ограничения и риски
 
-* **Обновление приложения снимает патч.** В DuMate есть `electron-updater`; после обновления
-  заново выполните `detect` и `patch --apply`.
+* **Обновление приложения снимает патч.** В DuMate есть `electron-updater`: после обновления интерфейс
+  возвращается к китайскому, а изменённый архив подменяется новым. На новую сборку `patch` отказывается
+  работать — это поведение по замыслу: возьмите свежий релиз под эту сборку (см. **Releases**) либо
+  сами сверьте литералы и используйте `--allow-unsupported-version`.
 * **Проверено на DuMate 1.0.100 (сборка 585), коммит фронтенда `d326b8150891`, Windows 11 x64.**
   В других сборках могут измениться хеши в именах JS-чанков; инструмент ищет места по содержимому
   литерала, а не по жёстко заданным смещениям, но при перестройке кода сообщит `missing`, а не
@@ -234,6 +286,14 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 `['zh-CN', 'zh-TW', 'en', 'ja', 'ko']`, и ни одного словаря для `ru` в сборке не найдено.
 Ключами словарей выступают китайские исходные строки, поэтому русская локаль — это не переключатель,
 а самостоятельный перевод всего каталога. Этот инструмент её не включает.
+
+### Релизы
+
+Каждый релиз привязан к одной проверенной сборке DuMate и назван по ней — первый это
+**"English UI patch for DuMate 1.0.100"** (тег `dumate-1.0.100`). Гейт версии в `patch` принимает
+ровно эту сборку. Когда DuMate обновится и интерфейс вернётся к китайскому, берите последний релиз,
+чьё имя совпадает со значением `version` из вывода `node dumate-loc.js detect`; если подходящего релиза
+ещё нет, сборка просто не проверена — заведите issue с выводом `detect`.
 
 ### Лицензия
 
