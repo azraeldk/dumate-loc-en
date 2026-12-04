@@ -1,0 +1,46 @@
+{
+  "name": "dumate-loc-en",
+  "version": "1.0.0",
+  "description": "Size-preserving app.asar patcher that switches the Baidu DuMate desktop UI from Simplified Chinese to English (no language menu exists in the app).",
+  "main": "dumate-loc.js",
+  "bin": {
+    "dumate-loc-en": "./dumate-loc.js"
+  },
+  "scripts": {
+    "detect": "node dumate-loc.js detect",
+    "status": "node dumate-loc.js status",
+    "patch": "node dumate-loc.js patch",
+    "patch:apply": "node dumate-loc.js patch --apply",
+    "restore": "node dumate-loc.js restore",
+    "restore:apply": "node dumate-loc.js restore --apply",
+    "diff": "node dumate-loc.js diff"
+  },
+  "keywords": [
+    "dumate",
+    "baidu",
+    "electron",
+    "asar",
+    "i18n",
+    "localization",
+    "language",
+    "english",
+    "patch",
+    "binary-patch",
+    "qianfan",
+    "reverse-engineering"
+  ],
+  "author": "azraeldk",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/azraeldk/dumate-loc-en.git"
+  },
+  "bugs": {
+    "url": "https://github.com/azraeldk/dumate-loc-en/issues"
+  },
+  "homepage": "https://github.com/azraeldk/dumate-loc-en#readme",
+  "dependencies": {}
+}

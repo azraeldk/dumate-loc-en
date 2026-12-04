@@ -1,0 +1,211 @@
+# How the DuMate language patch was found and made
+
+Working notes for `dumate-loc-en`: what was inspected, what turned out to be irrelevant, and why the
+final patch is five substitutions that add up to 16 bytes.
+
+## Target
+
+Investigated on a live Windows 11 x64 install:
+
+| Property | Value |
+|---|---|
+| Executable | `%LOCALAPPDATA%\Programs\DuMate\DuMate.exe` |
+| Archive | `resources\app.asar` |
+| Archive size | 105 486 989 bytes |
+| SHA256 of untouched archive | `3e7391dc8036307afa5c1af9e569e6a70a5e4306d026f23f448a1c2bef7d5aca` |
+| Files in archive | 5 027 |
+| App (`package.json` in asar) | `qianfan-desktop-app` 1.0.100, buildVersion 585, author `Baidu Qianfan` |
+| Frontend revision | `qianfan-desktop-h5/BranchPipeline` commit `d326b8150891e415b6bbb5a190a15c6be8d8c51e` |
+| userData directory | `%APPDATA%\qianfan-desktop-app` |
+
+`app.asar` is a plain concatenated archive with a JSON index at the front:
+
+```
+offset 0   : uint32 = 4                     (pickle magic)
+offset 4   : uint32 blockSize               (header block, aligned to 4)
+offset 8   : uint32 header size
+offset 12  : uint32 JSON string length
+offset 16  : JSON index  { name: { files: {...} } } with size/offset/integrity per file
+dataOffset : 8 + blockSize                  <-- first byte of first file's payload
+```
+
+Data offset is `8 + blockSize`, **not** `16 + headerSize`. Getting that wrong shifts every extracted
+file by four bytes and shows up as a stray prefix such as `strict";` at the top of a JS file — that
+was the first trap here. The correct value is confirmed by extracting a file and comparing its SHA256
+with the `integrity.hash` recorded for it in the index.
+
+## Hypotheses that were tested and rejected
+
+The app shows no language setting, so the usual suspects came first. Each was checked and dismissed:
+
+1. **`locales/*.pak` in the install directory.** Chromium resource bundles. They only translate the
+   engine's own surfaces — context menus, spell-checker, print dialog, permission bubbles. The
+   visible DuMate UI is rendered by the H5 bundle, which has its own translation layer. Switching
+   these files changes nothing in the app's interface.
+2. **Registry keys.** Electron apps occasionally store preferences under `HKCU\Software\<App>`, and
+   Windows keeps a per-application language hint. A recursive search of `HKCU\Software` for `DuMate`
+   and for `qianfan` returns only installation bookkeeping: the ARP/uninstall entries
+   (`InstallLocation`, `UninstallString`, `DisplayName = DuMate 1.0.100`), `Classes\Applications\DuMate.exe`,
+   the `dumate://` URL protocol handler, and Start-menu / notification-CPP records for
+   `com.baidu.qianfan.desktop`. There is no settings key owned by the app and no locale value in any
+   of them. (The `appLanguage":"0"` field that shows up belongs to Windows' own app-inventory, not to
+   DuMate.) Neither the H5 bundle nor the main process reads a language from the registry.
+3. **A per-user settings file in `%APPDATA%\qianfan-desktop-app`.** There is no locale field there.
+   The main process does expose an IPC pair for locale, but its handler is inert. Verbatim from
+   `build-ts-electron/bridge/ipc/locale/handlers.js`:
+
+   ```js
+   const DEFAULT_LOCALE = 'zh-CN';
+   function createGetLocaleHandler() { return (_event) => DEFAULT_LOCALE; }
+   function createSetLocaleHandler() {
+     return (_event, locale) => {
+       if (!isSupportedLocale(locale)) throw new Error('INVALID_ARGUMENT: unsupported locale');
+     };
+   }
+   ```
+
+   The author's own comments say as much: `get-locale` "returns a fixed default language at the
+   current stage", `set-locale` "only validates the target language, does not persist or trigger any
+   other side effect". So even a successful IPC call changes nothing after a restart — and nothing in
+   the UI ever issues it.
+4. **The settings screen.** The preferences bundle builds the general-settings list from a fixed set
+   of rows: prevent-sleep, auto-launch, desktop notifications, auto-prefetch, floating ball. There is
+   no language row, and no code path in that screen that could add one. The screen *reads* the current
+   language from i18next (`resolvedLanguage`) purely to display a value elsewhere.
+
+That is why the conclusion had to be: the language is compiled in.
+
+## The line that decides everything
+
+In `frontend/static/js/8188.87e3b74d.js` (1 340 704 bytes), at offset 271 467 inside the file:
+
+```js
+let M = { "zh-CN": "zh-CN", "zh-TW": "zh-TW", "en-US": "en", "ja-JP": "ja", "ko-KR": "ko" },
+    y = {
+      platform: "desktop",
+      env: (0, p.u)(),
+      getLanguage: async () => "zh-CN",          // <-- hardcoded
+      setLanguage: async e => {
+        if (!window.electronAPI.setLocale) throw Error("Electron setLocale API is unavailable");
+        await window.electronAPI.setLocale(M[e]);
+      },
+      ...
+```
+
+The i18next bootstrap calls `platform.getLanguage()`, and that promise resolves to the literal
+`"zh-CN"`. No argument, no config read, no preference lookup. Two more occurrences of the same
+pattern exist as fallback constants — in `index.05aace8b.js` a list of supported codes is followed by
+`a="zh-CN"`, and `mcp-app.3ede48de.js` has the same construct in a second copy of the module under
+different minified names (`n="zh-CN"`). Both are used when the platform call is unavailable, so both
+were patched too. Note that a search for the supported-codes list finds **two** copies in different
+bundles with different variable names — one match per bundle, not a duplicate to dedupe.
+
+## Translations already in the bundle
+
+All five locale dictionaries ship inside `8188.87e3b74d.js` itself, as object literals at these
+offsets (measured by brace matching):
+
+| Dictionary | Offset in file | Size | Top-level entries |
+|---|---|---|---|
+| en-US | 473 986 | 108 899 B | 2 735 |
+| ja-JP | 582 938 | 82 109 B | 2 523 |
+| ko-KR | 665 100 | 81 608 B | 2 603 |
+| zh-TW | 746 761 | 68 168 B | 2 526 |
+| zh-CN | 814 982 | 67 519 B | 2 521 |
+
+Every dictionary is keyed by the **Chinese source string**:
+
+```js
+"应用 ID": "App ID", "请输入应用 ID": "Please enter the App ID", ...
+```
+
+which is standard i18next practice when the source language is Chinese, and it explains two things at
+once. The English catalog is complete and already present — the patch only flips which one is
+selected. And a Russian locale cannot be switched on by any amount of configuration: there is no `ru`
+key in any of the five dictionaries, the string `ru` as a locale code does not appear in the frontend
+payload at all, and the main-process contract lists `SUPPORTED_LOCALES = ['zh-CN','zh-TW','en','ja','ko']`.
+Adding Russian means authoring roughly 2 700 translations for Chinese keys — a translation project,
+not a patch, and out of scope here.
+
+## Why an in-place edit is allowed to work
+
+An Electron binary carries a fuse configuration: a 32-byte sentinel followed by a version byte, a
+length byte and one ASCII character per fuse.
+
+```
+sentinel: dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX   (version byte at +32, length at +33, config at +34)
+DuMate.exe: 101100011
+```
+
+| Fuse | Value |
+|---|---|
+| RunAsNode | 1 (enabled) |
+| EnableCookieEncryption | 0 |
+| EnableNodeOptionsEnvironmentVariable | 1 |
+| EnableNodeCliInspectArguments | 1 |
+| **EnableEmbeddedAsarIntegrityValidation** | **0 (disabled)** |
+| **OnlyLoadAppFromAsar** | **0 (disabled)** |
+| LoadBrowserProcessSpecificV8Snapshot | 0 |
+| GrantFileProtocolExtraPrivileges | 1 |
+
+`EnableEmbeddedAsarIntegrityValidation` is off, so the per-file `integrity` blocks in the asar index
+are not enforced at load time. They go stale after the patch — that is accepted, and it is the reason
+no repack and no `asar` CLI is required. This can change in a future build, which is exactly what
+`detect` checks before anyone should bother patching.
+
+## Patch mechanics
+
+For each site the tool resolves the file record from the index, reads that record's payload only
+(a 1.3 MB read instead of a 105 MB one), and searches for the needle. Then:
+
+1. Require **exactly one** match for the Chinese needle.
+2. Require `needle.length === replacement.length` in bytes.
+3. Write the replacement at `dataOffset + record.offset + matchOffset`, then `fsync`.
+
+Because the substitution is length-neutral, the index still describes reality: file sizes, offsets and
+the whole header are untouched. The tool verifies this after writing by re-parsing the patched archive
+and comparing size, data offset and the header bytes against the backup. Measured result on the
+install used for this work: 16 differing bytes in the whole 105 MB archive, at
+
+| Absolute asar offset | Site |
+|---|---|
+| 28 285 970 | `frontend/index.html` `<html lang>` |
+| 28 288 015 | `frontend/mcp-app.html` `<html lang>` |
+| 85 288 505 | `getLanguage:async()=>"…"` |
+| 99 454 980 | i18next fallback, main window |
+| 101 756 105 | i18next fallback, MCP windows |
+
+`zh-CN` -> `en-US` differs at two byte positions per site (the `zh`/`en` pair and the `CN`/`US`
+pair), which is why 5 sites produce 8 contiguous runs in `diff`. The `<html lang>` sites are a single
+run each because `zh` -> `en` is one adjacent pair.
+
+## What was deliberately left alone
+
+* `build-ts-electron/bridge/ipc/locale/*` — the inert IPC handler. Patching it changes nothing for the
+  renderer and would only add risk.
+* `build-ts-electron/ui/menu.js` — the native menu. Its labels are Chinese literals in main-process
+  code with no translation layer. Replacing them with English requires *different* lengths, which
+  breaks the size-preserving property and needs a real repack with recalculated offsets and hashes.
+  Doable, but a different and much more invasive change; the same applies to `ui/tray.js`, the
+  floating ball and `<title>` in the HTML files.
+* The `.pak` locale files — they were never the cause.
+
+## Reproducing this on another build
+
+1. `node dumate-loc.js detect` — check that asar integrity validation is disabled and read the
+   frontend commit.
+2. `node dumate-loc.js status` — if a target reports `missing`, the minifier renamed something.
+3. Extract the suspect chunk and grep for `getLanguage:async`, then rebuild the needle from what you
+   actually find, keeping the byte length identical:
+   `node -e "const fs=require('fs');const b=fs.readFileSync('chunk.js');const i=b.indexOf('getLanguage:async');console.log(b.slice(i-20,i+80))"`
+4. If the literals no longer line up, prefer repacking the archive properly (recalculate offsets and
+   integrity blocks) over a length mismatch.
+
+## Verification that was actually run
+
+* `detect` / `status` against both the patched archive and the untouched backup.
+* `patch` (dry run) against the backup: produced the same five absolute offsets as the applied patch.
+* `diff` of patched vs. backup: sizes equal, 16 bytes differ in 8 runs, every run inside a known
+  target — no collateral change.
+* SHA256 of the backup equals the recorded hash of the pristine archive.
+* Launching the app and confirming the interface renders in English.
