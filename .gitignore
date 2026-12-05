@@ -9,3 +9,6 @@ desktop.ini
 *.asar
 *.asar.bak-orig
 app.asar.*
+
+# Scratch space the test writes its synthetic archive into.
+test/.tmp/

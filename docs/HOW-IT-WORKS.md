@@ -102,8 +102,10 @@ bundles with different variable names — one match per bundle, not a duplicate 
 
 ## Translations already in the bundle
 
-All five locale dictionaries ship inside `8188.87e3b74d.js` itself, as object literals at these
-offsets (measured by brace matching):
+All five locale dictionaries ship inside the main i18n chunk itself (`8188.87e3b74d.js` in 1.0.100,
+`2932.35b7e50c.js` in 1.0.101), as object literals at these offsets (measured by brace matching):
+
+**1.0.100**
 
 | Dictionary | Offset in file | Size | Top-level entries |
 |---|---|---|---|
@@ -112,6 +114,21 @@ offsets (measured by brace matching):
 | ko-KR | 665 100 | 81 608 B | 2 603 |
 | zh-TW | 746 761 | 68 168 B | 2 526 |
 | zh-CN | 814 982 | 67 519 B | 2 521 |
+
+**1.0.101** — the same five dictionaries, all of them grown:
+
+| Dictionary | Offset in file | Size | Top-level entries |
+|---|---|---|---|
+| en-US | 481 154 | 193 248 B | 3 119 |
+| ja-JP | 674 455 | 230 735 B | 2 852 |
+| ko-KR | 905 243 | 214 001 B | 2 969 |
+| zh-TW | 1 119 297 | 181 550 B | 2 855 |
+| zh-CN | 1 300 900 | 180 445 B | 2 850 |
+
+Those offsets are inside the chunk, whose payload starts at archive byte 81 733 909 in 1.0.101.
+`entries` counts commas at brace depth 0, so nested groups stay counted as one entry. And still no
+`ru`: across every `frontend/static/js/*.js` larger than 300 KB in the 1.0.101 archive the only locale
+literals are `"zh-CN"`, `"zh-TW"`, `"en-US"`, `"ja-JP"`, `"ko-KR"`.
 
 Every dictionary is keyed by the **Chinese source string**:
 
@@ -156,7 +173,7 @@ no repack and no `asar` CLI is required. This can change in a future build, whic
 ## Patch mechanics
 
 For each site the tool resolves the file record from the index, reads that record's payload only
-(a 1.3 MB read instead of a 105 MB one), and searches for the needle. Then:
+(a ~1.3–2.9 MB read instead of a 105–108 MB one), and searches for the needle. Then:
 
 1. Require **exactly one** match for the Chinese needle.
 2. Require `needle.length === replacement.length` in bytes.
@@ -179,6 +196,44 @@ install used for this work: 16 differing bytes in the whole 105 MB archive, at
 pair), which is why 5 sites produce 8 contiguous runs in `diff`. The `<html lang>` sites are a single
 run each because `zh` -> `en` is one adjacent pair.
 
+## What the 1.0.101 update changed
+
+DuMate later updated itself on the same machine and the interface went back to Chinese. Re-measuring
+the install explained why, and produced the second entry on the verified-build list:
+
+| Property | 1.0.100 | 1.0.101 |
+|---|---|---|
+| Install directory | `%LOCALAPPDATA%\Programs\DuMate` | `C:\Program Files\DuMate` (the updater relocated it) |
+| Archive size | 105 486 989 B | 108 368 909 B |
+| Files in archive | 5 027 | 5 222 |
+| `dataOffset` | — | 1 352 744 |
+| SHA256, untouched | `3e7391dc8036307a…` | `57fa183e8b5a0b256873f6d7815b2db045df0eefec1e4dc7877b644d793789b2` |
+| Electron fuses | `101100011` | `101100011` (unchanged — in-place patching is still allowed) |
+| Write access for a normal user | yes | **no**: `BUILTIN\Users:(RX)`, only SYSTEM/Administrators have `(F)` |
+| `app.asar.bak-orig` | present | gone with the old install directory |
+
+Two consequences for the tool:
+
+1. **Chunk names moved, literals did not.** Every target was still found exactly once, in the same
+   constructs, so content-based resolution did its job and only the identity list needed a new entry:
+
+   | Site | 1.0.100 | 1.0.101 |
+   |---|---|---|
+   | `getLanguage:async()=>"zh-CN"` | `8188.87e3b74d.js` @ 85 288 505 | `2932.35b7e50c.js` @ 82 005 955 |
+   | i18next fallback, main window | `index.05aace8b.js` @ 99 454 980 | `index.45bc9b92.js` @ 101 882 521 |
+   | i18next fallback, MCP windows | `mcp-app.3ede48de.js` @ 101 756 105 | `mcp-app.f6f7c0fc.js` @ 104 442 909 |
+   | `frontend/index.html` | @ 28 285 970 | @ 28 408 836 |
+   | `frontend/mcp-app.html` | @ 28 288 015 | @ 28 410 881 |
+
+   (Absolute archive offsets; in-file offsets in 1.0.101 are 272 046 / 616 195 / 58 679 / 16 / 346.)
+2. **A leftover backup can belong to a different build.** `patch` now reads the build out of
+   `app.asar.bak-orig` and, if it is not the build being patched, moves it to `app.asar.bak-1`
+   (`-2`, `-3`, …) and stores a backup of the archive it is about to modify. Before this, `restore`
+   could have handed back an archive from a previous assembly.
+
+Writing to `C:\Program Files\DuMate\resources` requires an elevated process; on a per-user install it
+does not. `detect`, `status`, `diff` and the dry runs are read-only and work either way.
+
 ## Version gate
 
 Unique-literal matching is a good guard, but it is not enough on its own: a future build could rename
@@ -190,14 +245,21 @@ first reads the identity of the installed app out of `package.json` inside the a
 name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].commit
 ```
 
-— and compares all four with the verified build (`qianfan-desktop-app` 1.0.100, build 585,
-h5 `d326b8150891…`). Any difference aborts before the patch sites are even scanned: no read for
+— and compares all four with an allow-list, `VERIFIED_BUILDS`:
+
+| build | buildVersion | h5 commit | verified by |
+|---|---|---|---|
+| 1.0.100 | 585 | `d326b8150891…` | literal search, applied patch, English UI after launch |
+| 1.0.101 | 613 | `e94b5c988ab2…` | literal search, applied patch, byte diff against the untouched backup |
+
+An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
 has re-checked the literals by hand. `detect` and `status` print the verdict but never write.
 
 The practical consequence: after a DuMate update the interface returns to Chinese and the tool says
-"DIFFERS" instead of half-patching a new assembly. Releases are therefore pinned to builds, one release
-per verified build.
+`NOT VERIFIED for this patch`, naming the closest known build, instead of half-patching a new
+assembly. Releases are therefore pinned to builds — one release per verified build — and admitting a
+new build means re-deriving the five sites against that exact archive.
 
 ## What was deliberately left alone
 
@@ -221,6 +283,14 @@ per verified build.
 4. If the literals no longer line up, prefer repacking the archive properly (recalculate offsets and
    integrity blocks) over a length mismatch.
 
+One trap when printing context around a hit: `Buffer.indexOf` returns a **byte** index, so slicing a
+decoded string with it — `buf.toString('utf8').slice(byteIndex - 200, byteIndex + 200)` — lands 200
+*characters* away from the match. In a bundle full of CJK the window drifts and the snippet looks like
+completely unrelated code. Slice the buffer and decode the window instead:
+`buf.slice(i - 200, i + 200).toString('utf8')`. Making exactly this mistake briefly suggested that the
+i18next literal had moved into the MCP-host module; the byte-accurate dump showed the construct was
+unchanged and only the chunk name had moved.
+
 ## Verification that was actually run
 
 * `detect` / `status` against both the patched archive and the untouched backup.
@@ -239,4 +309,16 @@ per verified build.
   identical to the live patched `app.asar` — the script reproduces the working manual patch byte for
   byte, and both files differ from the original only in those 16 bytes.
 * `node --check` on the CLI.
+* `npm test` — a synthetic asar built from scratch in `test/.tmp`, for the paths a real install cannot
+  safely demonstrate: an unverified build is refused with the archive left byte-identical and no backup
+  created; the override flag still patches; a stale backup from another build is rolled to `.bak-1` and
+  replaced by a backup of the archive that is actually being modified; re-running the patch is a no-op
+  that leaves that backup alone; the header and the file size survive the writes.
+* **1.0.101 applied on the same machine** (from an elevated terminal, since the install had moved to
+  `C:\Program Files`): the untouched archive hashed
+  `57fa183e8b5a0b256873f6d7815b2db045df0eefec1e4dc7877b644d793789b2` and became
+  `77f9bc0e8b4fe1a8f494f4f48f99d70326329e517a4b5a5c3e4cb58f43d7992b`. Size still 108 368 909 bytes,
+  header byte-identical to the fresh backup, `diff` again 16 bytes in 8 runs — two single runs in the
+  HTML files at 28 408 848 and 28 410 893, and two runs per JS site at 82 005 977, 101 882 532 and
+  104 442 920, all inside the five planned targets and nowhere else.
 * Launching the app and confirming the interface renders in English.

@@ -58,16 +58,25 @@ const TARGETS = [
 const FRONTEND_RE = /^frontend\/(.+\.html|static\/js\/.*\.js)$/;
 
 // ---------------------------------------------------------------------------
-// The only build this patch was verified against. patch refuses to write
-// anything when the installed build differs, so a DuMate update can never end
-// up with a patch applied blindly on top of a different assembly.
+// The builds this patch was verified against, one entry per release. patch
+// refuses to write anything when the installed build matches none of them, so a
+// DuMate update can never end up with a patch applied blindly on top of an
+// assembly nobody checked.
 // ---------------------------------------------------------------------------
-const VERIFIED = {
-  name: 'qianfan-desktop-app',
-  version: '1.0.100',
-  buildVersion: '585',
-  frontendCommit: 'd326b8150891e415b6bbb5a190a15c6be8d8c51e',
-};
+const VERIFIED_BUILDS = [
+  {
+    name: 'qianfan-desktop-app',
+    version: '1.0.100',
+    buildVersion: '585',
+    frontendCommit: 'd326b8150891e415b6bbb5a190a15c6be8d8c51e',
+  },
+  {
+    name: 'qianfan-desktop-app',
+    version: '1.0.101',
+    buildVersion: '613',
+    frontendCommit: 'e94b5c988ab2fa3345c6bbe918e04d587b8246a9',
+  },
+];
 
 function readAppMeta(archive) {
   const rec = archive.files.find((f) => f.p === 'package.json');
@@ -83,29 +92,42 @@ function readAppMeta(archive) {
   };
 }
 
+function describeBuild(b) {
+  return b.name + ' ' + b.version + ' (build ' + b.buildVersion + ', h5 ' + String(b.frontendCommit).slice(0, 12) + ')';
+}
+
+// Matches the installed build against VERIFIED_BUILDS. When none of them fits,
+// the report keeps the closest one so the refusal can name it.
 function checkVersion(meta) {
   if (!meta) {
     return { ok: false, mismatches: [['app identity', 'unreadable package.json inside the archive']] };
   }
-  const mismatches = [];
-  for (const key of ['name', 'version', 'buildVersion', 'frontendCommit']) {
-    if (meta[key] !== VERIFIED[key]) mismatches.push([key, String(meta[key]), VERIFIED[key]]);
+  const keys = ['name', 'version', 'buildVersion', 'frontendCommit'];
+  let best = null;
+  for (const build of VERIFIED_BUILDS) {
+    const mismatches = [];
+    for (const key of keys) {
+      if (meta[key] !== build[key]) mismatches.push([key, String(meta[key]), build[key]]);
+    }
+    if (mismatches.length === 0) return { ok: true, matched: build, mismatches: [], meta };
+    if (!best || mismatches.length < best.mismatches.length) best = { mismatches, build };
   }
-  return { ok: mismatches.length === 0, mismatches, meta };
+  return { ok: false, mismatches: best.mismatches, near: best.build, meta };
 }
 
 function formatVersionCheck(check) {
   const lines = [];
-  lines.push('verified build : ' + VERIFIED.name + ' ' + VERIFIED.version +
-    ' (build ' + VERIFIED.buildVersion + ', h5 ' + VERIFIED.frontendCommit.slice(0, 12) + ')');
   if (check.ok) {
-    lines.push('installed build: MATCHES the verified build');
+    lines.push('verified build : ' + describeBuild(check.matched));
+    lines.push('installed build: MATCHES a verified build');
   } else {
-    lines.push('installed build: DIFFERS from the verified build');
+    lines.push('verified builds: ' + VERIFIED_BUILDS.map((b) => b.name + ' ' + b.version).join(', '));
+    lines.push('installed build: NOT VERIFIED for this patch');
     for (const m of check.mismatches) {
       lines.push('   ' + m[0] + ': ' + (m[2] === undefined ? 'n/a (not in archive)' : m[1]) +
         (m[2] !== undefined ? ' (expected ' + m[2] + ')' : ''));
     }
+    if (check.near) lines.push('   closest known build: ' + describeBuild(check.near));
   }
   return lines.join('\n');
 }
@@ -362,7 +384,7 @@ function cmdPatch(opts) {
   const vcheck = checkVersion(readAppMeta(archive));
   console.log(formatVersionCheck(vcheck));
   if (!vcheck.ok && !opts.allowUnsupported) {
-    console.error('\nRefusing: the installed build differs from the build this patch was verified against.');
+    console.error('\nRefusing: the installed build is not one of the builds this patch was verified against.');
     console.error('Nothing was read for patching, nothing written, no backup created.');
     console.error('After checking the literals yourself, re-run with --allow-unsupported-version.');
     archive.close();
@@ -406,12 +428,37 @@ function cmdPatch(opts) {
     return;
   }
 
+  // The backup is the state this command is about to destroy, so it has to be
+  // the current archive and not the one saved for an earlier build. A
+  // .bak-orig from another build is rolled to .bak-1/.bak-2/… instead of being
+  // overwritten or silently kept, which would leave `restore` pointing at an
+  // archive whose offsets this patch never touched.
   const bak = asarPath + '.bak-orig';
+  const currentVersion = vcheck.meta ? vcheck.meta.version : undefined;
+  if (fs.existsSync(bak)) {
+    let prev = null;
+    let handle;
+    try {
+      handle = new Asar(bak);
+      prev = readAppMeta(handle);
+    } catch { /* a backup that cannot be opened is not a backup worth keeping */ }
+    if (handle) handle.close();
+    if (!prev || prev.version !== currentVersion) {
+      console.log('\nExisting backup is ' + (prev ? 'from build ' + prev.version : 'not a readable DuMate archive') +
+        ', current build is ' + (currentVersion || 'unknown') + ' — moving it aside instead of leaving it in place.');
+      for (let i = 1; i <= 9; i++) {
+        const slot = asarPath + '.bak-' + i;
+        if (!fs.existsSync(slot)) { fs.renameSync(bak, slot); console.log('  backup kept as ' + path.basename(slot)); break; }
+      }
+      if (fs.existsSync(bak)) throw new Error('all .bak-N slots are full, refusing to overwrite ' + path.basename(bak));
+    }
+  }
+
   if (!fs.existsSync(bak)) {
     console.log('\nCreating backup ' + bak);
     fs.copyFileSync(asarPath, bak);
   } else {
-    console.log('\nBackup already exists, keeping it: ' + bak);
+    console.log('\nBackup already exists for this build, keeping it: ' + bak);
   }
 
   const before = new Asar(asarPath);
@@ -529,13 +576,17 @@ Usage:
 
 Behaviour:
   * patch checks the installed build (name, version, buildVersion, frontend
-    commit read from package.json inside the archive) against the build this
-    patch was verified against. On any mismatch it changes nothing at all —
-    no scan for patch sites, no write, no backup. Only --allow-unsupported-version
-    overrides that, after you have checked the literals yourself.
+    commit read from package.json inside the archive) against the list of builds
+    this patch was verified against. A build that matches none of them changes
+    nothing at all — no scan for patch sites, no write, no backup. Only
+    --allow-unsupported-version overrides that, after you have checked the
+    literals yourself.
   * Every substitution keeps the byte length of the archive, so the asar index
     and all file offsets stay valid — no repacking, no reflow.
-  * patch writes app.asar.bak-orig once and never overwrites an existing backup.
+  * app.asar.bak-orig holds the pre-patch archive of the current build. It is
+    never overwritten; if it belongs to an older build it is rolled aside to
+    app.asar.bak-1 (then -2, -3, ...) so restore always points at the state the
+    last patch actually replaced.
   * Targets are located by literal content, not by fixed offsets, so the tool
     keeps working when the build changes the hashed file names.
   * Quit DuMate completely (including the tray icon) before and after patching.
