@@ -144,6 +144,10 @@ This patch changes the **interface language only**. Expect these to remain Chine
 * Any Chinese literal in the UI that bypasses the translation catalog.
 * Everything the model generates: answers, agent plans, tool descriptions, error text from the server.
 
+Confirmed on 1.0.102 after launching the patched build: the interface is English, and the Chinese that
+remains is exactly this list — individual entries of the native menu, which are identified by their
+icons.
+
 ### Limitations and risks
 
 * **An update reverts the patch.** DuMate ships `electron-updater`, so after an update the interface
@@ -348,6 +352,9 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
   `build-ts-electron/ui/menu.js`, то есть в коде основного процесса Electron, а не в слое i18n.
 * Китайские литералы в интерфейсе, которые обращуются мимо словаря переводов.
 * Всё, что генерирует модель: ответы, планы агента, описания инструментов, ошибки с сервера.
+
+Проверено на 1.0.102 после запуска пропатченной сборки: интерфейс английский, а китайским остаётся
+ровно перечисленное выше — отдельные пункты системного меню, которые узнаются по пиктограммам.
 
 ### Ограничения и риски
 

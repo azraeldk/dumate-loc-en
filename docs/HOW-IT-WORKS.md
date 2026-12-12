@@ -320,7 +320,7 @@ name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].
 |---|---|---|---|
 | 1.0.100 | 585 | `d326b8150891…` | literal search, applied patch, English UI after launch |
 | 1.0.101 | 613 | `e94b5c988ab2…` | literal search, applied patch, byte diff, English UI in use until the 1.0.102 update |
-| 1.0.102 | 652 | `11f5821d10ea…` | literal search, applied patch, byte diff against the untouched backup |
+| 1.0.102 | 652 | `11f5821d10ea…` | literal search, applied patch, byte diff against the untouched backup, English UI after launch |
 
 An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
@@ -403,4 +403,8 @@ unchanged and only the chunk name had moved.
 * `npm test` after adding 1.0.102 to the list: the gate accepts all three verified builds — against the
   same synthetic chunk names, because target resolution is content-based — and the suite reports
   48 checks passing.
-* Launching the app and confirming the interface renders in English.
+* Launching the app and confirming the interface renders in English — done for 1.0.100 at the time of
+  the original patch, and for 1.0.102 on 12.12.2026 after this build was applied: the report was that
+  the interface is English enough to work in, with only individual native-menu items still Chinese,
+  where the icon carries the meaning. That residual is the documented cost of not repacking
+  `build-ts-electron/ui/menu.js`.
