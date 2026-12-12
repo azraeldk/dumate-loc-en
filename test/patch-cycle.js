@@ -24,6 +24,7 @@ const BAK = ASAR + '.bak-orig';
 
 const B100 = { version: '1.0.100', buildVersion: '585', commit: 'd326b8150891e415b6bbb5a190a15c6be8d8c51e' };
 const B101 = { version: '1.0.101', buildVersion: '613', commit: 'e94b5c988ab2fa3345c6bbe918e04d587b8246a9' };
+const B102 = { version: '1.0.102', buildVersion: '652', commit: '11f5821d10eab3fe9f549e4ef2dac68278dbba38' };
 const BOGUS = { version: '1.0.999', buildVersion: '900', commit: '0000000000000000000000000000000000000000' };
 
 // The five literals from TARGETS, embedded the way the real bundles embed them.
@@ -108,15 +109,18 @@ function countBackups() {
 
 fs.mkdirSync(TMP, { recursive: true });
 
-console.log('1. verified build 1.0.101 is accepted by the gate');
-reset(B101);
-let r = run('patch');
-check('dry run exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
-check('gate matches', r.stdout.indexOf('MATCHES a verified build') !== -1, contains(r.stdout, 'MATCHES a verified build'));
-check('1.0.101 named', r.stdout.indexOf('1.0.101') !== -1, contains(r.stdout, '1.0.101'));
-check('five substitutions planned', (r.stdout.match(/^ {2}\S+  frontend\//gm) || []).length === 5, r.stdout);
-check('dry run wrote nothing', sha256(ASAR) === sha256(buildArchive(B101)));
-check('dry run created no backup', countBackups() === 0, 'found ' + countBackups());
+console.log('1. every build on the verified list is accepted by the gate');
+let r;
+for (const id of [B100, B101, B102]) {
+  reset(id);
+  r = run('patch');
+  check(id.version + ': dry run exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
+  check(id.version + ': gate matches', r.stdout.indexOf('MATCHES a verified build') !== -1, contains(r.stdout, 'MATCHES a verified build'));
+  check(id.version + ': build named', r.stdout.indexOf(id.version) !== -1, contains(r.stdout, id.version));
+  check(id.version + ': five substitutions planned', (r.stdout.match(/^ {2}\S+  frontend\//gm) || []).length === 5, r.stdout);
+  check(id.version + ': dry run wrote nothing', sha256(ASAR) === sha256(buildArchive(id)));
+  check(id.version + ': dry run created no backup', countBackups() === 0, 'found ' + countBackups());
+}
 
 console.log('2. an unverified build is refused and left byte-identical');
 reset(BOGUS);

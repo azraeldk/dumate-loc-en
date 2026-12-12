@@ -76,6 +76,12 @@ const VERIFIED_BUILDS = [
     buildVersion: '613',
     frontendCommit: 'e94b5c988ab2fa3345c6bbe918e04d587b8246a9',
   },
+  {
+    name: 'qianfan-desktop-app',
+    version: '1.0.102',
+    buildVersion: '652',
+    frontendCommit: '11f5821d10eab3fe9f549e4ef2dac68278dbba38',
+  },
 ];
 
 function readAppMeta(archive) {

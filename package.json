@@ -1,6 +1,6 @@
 {
   "name": "dumate-loc-en",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Size-preserving app.asar patcher that switches the Baidu DuMate desktop UI from Simplified Chinese to English (no language menu exists in the app).",
   "main": "dumate-loc.js",
   "bin": {
