@@ -19,6 +19,15 @@ const { execSync } = require('child_process');
 // ---------------------------------------------------------------------------
 // Patch targets. `zh` and `en` must have identical byte length: the archive
 // index keeps pointing at the original offsets, so nothing has to be repacked.
+//
+// A target is either a literal pair (`zh`/`en`) or a pattern (`zhRe`) with the
+// `swap` to perform inside each match. Patterns exist because the minifier
+// renames the one-letter variable holding the fallback language: the MCP bundle
+// called it `n` in 1.0.100-1.0.102 and `o` in 1.0.103, with the construct
+// otherwise unchanged. Pinning the letter would report such a build as
+// `missing`, so the name is matched as any identifier and written back as
+// found. `fileRe` scopes a pattern to its own bundle, because the same
+// construct appears in more than one chunk and each one is a separate target.
 // ---------------------------------------------------------------------------
 const TARGETS = [
   {
@@ -30,14 +39,16 @@ const TARGETS = [
   {
     id: 'i18n-default-main',
     role: 'Fallback constant of the i18next instance in the main window bundle (init lng + fallbackLng).',
-    zh: 'ko-KR"],a="zh-CN"',
-    en: 'ko-KR"],a="en-US"',
+    zhRe: 'ko-KR"],[A-Za-z$_][A-Za-z0-9$_]*="zh-CN"',
+    swap: ['zh-CN', 'en-US'],
+    fileRe: '^frontend/static/js/index\\.',
   },
   {
     id: 'i18n-default-mcpapp',
     role: 'Same fallback constant, in the bundle used for MCP app windows.',
-    zh: 'ko-KR"],n="zh-CN"',
-    en: 'ko-KR"],n="en-US"',
+    zhRe: 'ko-KR"],[A-Za-z$_][A-Za-z0-9$_]*="zh-CN"',
+    swap: ['zh-CN', 'en-US'],
+    fileRe: '^frontend/static/js/mcp-app\\.',
   },
   {
     id: 'html-lang-index',
@@ -81,6 +92,12 @@ const VERIFIED_BUILDS = [
     version: '1.0.102',
     buildVersion: '652',
     frontendCommit: '11f5821d10eab3fe9f549e4ef2dac68278dbba38',
+  },
+  {
+    name: 'qianfan-desktop-app',
+    version: '1.0.103',
+    buildVersion: '676',
+    frontendCommit: '5804e304717bc20c5229b92ad5cfa20b1425ed34',
   },
 ];
 
@@ -267,6 +284,37 @@ function sha256(file) {
 // ---------------------------------------------------------------------------
 // Target resolution: content-addressed, so it survives filename-hash changes
 // ---------------------------------------------------------------------------
+
+/**
+ * Compile a target into something scannable: two buffers for a literal pair, or
+ * a pair of global regexps for a pattern target. The English-side pattern is
+ * derived from the source pattern by applying the same swap to it, which is what
+ * lets `status` call an archive already patched.
+ */
+function matchers(t) {
+  if (!t.zhRe) {
+    const zhBuf = Buffer.from(t.zh, 'utf8');
+    const enBuf = Buffer.from(t.en, 'utf8');
+    if (zhBuf.length !== enBuf.length) return { error: 'needle/replacement length mismatch' };
+    return { zhBuf, enBuf, patch: enBuf };
+  }
+  const [from, to] = t.swap || [];
+  if (!from || !to) return { error: 'pattern target needs a swap pair' };
+  if (Buffer.byteLength(from, 'utf8') !== Buffer.byteLength(to, 'utf8')) {
+    return { error: 'swap operands have different byte lengths' };
+  }
+  try {
+    return {
+      zhRe: new RegExp(t.zhRe, 'g'),
+      enRe: new RegExp(t.zhRe.split(from).join(to), 'g'),
+      from,
+      to,
+    };
+  } catch (e) {
+    return { error: 'bad pattern: ' + e.message };
+  }
+}
+
 function resolveTargets(archive) {
   const frontend = archive.files.filter((f) => FRONTEND_RE.test(f.p));
   const cache = new Map();
@@ -277,10 +325,9 @@ function resolveTargets(archive) {
 
   const found = [];
   for (const t of TARGETS) {
-    const zhBuf = Buffer.from(t.zh, 'utf8');
-    const enBuf = Buffer.from(t.en, 'utf8');
-    if (zhBuf.length !== enBuf.length) {
-      found.push({ target: t, state: 'tool-error', hits: [], note: 'needle/replacement length mismatch' });
+    const m = matchers(t);
+    if (m.error) {
+      found.push({ target: t, state: 'tool-error', hits: [], note: m.error });
       continue;
     }
     const scan = (pool) => {
@@ -288,25 +335,56 @@ function resolveTargets(archive) {
       for (const rec of pool) {
         if (rec.unpacked || rec.size > 32 * 1024 * 1024) continue;
         const b = bytes(rec);
-        let i = 0;
-        while ((i = b.indexOf(zhBuf, i)) !== -1) { hits.push({ rec, at: i, state: 'zh' }); i += 1; }
-        let j = 0;
-        while ((j = b.indexOf(enBuf, j)) !== -1) { hits.push({ rec, at: j, state: 'en' }); j += 1; }
+        if (m.zhBuf) {
+          let i = 0;
+          while ((i = b.indexOf(m.zhBuf, i)) !== -1) {
+            hits.push({ rec, at: i, state: 'zh', patch: m.patch, text: m.zhBuf.toString('latin1') });
+            i += 1;
+          }
+          let j = 0;
+          while ((j = b.indexOf(m.enBuf, j)) !== -1) {
+            hits.push({ rec, at: j, state: 'en', patch: m.patch, text: m.enBuf.toString('latin1') });
+            j += 1;
+          }
+          continue;
+        }
+        // Decoding as latin1 is what makes match.index a byte offset: the
+        // payload is dense with multi-byte CJK, so an index into a utf8-decoded
+        // string would point elsewhere. Matching stays sound because every
+        // pattern here is ASCII, and UTF-8 never hides an ASCII byte inside a
+        // multi-byte sequence.
+        const text = b.toString('latin1');
+        for (const [re, state] of [[m.zhRe, 'zh'], [m.enRe, 'en']]) {
+          re.lastIndex = 0;
+          let hit;
+          while ((hit = re.exec(text))) {
+            const patch = Buffer.from(hit[0].split(m.from).join(m.to), 'latin1');
+            if (patch.length !== hit[0].length) {
+              return [{ rec, at: -1, state: 'error', note: 'match/patch length mismatch' }];
+            }
+            hits.push({ rec, at: hit.index, state, patch, text: hit[0] });
+            if (re.lastIndex === hit.index) re.lastIndex += 1;
+          }
+        }
       }
       return hits;
     };
     // A target may name the files it expects (stable paths). Fall back to scanning the whole
     // frontend payload if the layout moved, so the tool degrades to "found elsewhere" instead of "missing".
     let pool = frontend;
-    if (t.files && t.files.length) {
-      const hinted = frontend.filter((f) => t.files.includes(f.p));
-      if (hinted.length) pool = hinted;
-    }
+    const expects = (p) => (t.files && t.files.includes(p)) || (t.fileRe && new RegExp(t.fileRe).test(p));
+    const hinted = frontend.filter((f) => expects(f.p));
+    if (hinted.length) pool = hinted;
     let hits = scan(pool);
     let note;
     if (!hits.length && pool !== frontend) {
       hits = scan(frontend);
       if (hits.length) note = 'found outside the expected file(s)';
+    }
+    const bad = hits.find((h) => h.state === 'error');
+    if (bad) {
+      found.push({ target: t, state: 'tool-error', hits: [], note: bad.note });
+      continue;
     }
     const zhHits = hits.filter((h) => h.state === 'zh');
     const enHits = hits.filter((h) => h.state === 'en');
@@ -314,7 +392,7 @@ function resolveTargets(archive) {
     if (zhHits.length && enHits.length) state = 'mixed';
     else if (zhHits.length) state = 'needs-patch';
     else if (enHits.length) state = 'patched';
-    found.push({ target: t, state, hits, zhHits, enHits, note });
+    found.push({ target: t, state, hits, zhHits, enHits, note, how: t.zhRe ? 'pattern' : 'literal' });
   }
   return { frontend, resolved: found };
 }
@@ -400,25 +478,54 @@ function cmdPatch(opts) {
   const { resolved } = resolveTargets(archive);
 
   const plan = [];
-  const seen = new Set();
+  const claimed = new Map();
+  const unclaimed = [];
   for (const r of resolved) {
     if (r.state === 'patched') { console.log('= ' + r.target.id + ': already English, skipped'); continue; }
-    if (r.state === 'missing') { console.log('? ' + r.target.id + ': literal not found — DuMate layout changed, nothing done'); continue; }
+    if (r.state === 'missing') { console.log('? ' + r.target.id + ': ' + (r.target.zhRe ? 'pattern' : 'literal') + ' not found — DuMate layout changed, nothing done'); continue; }
     if (r.state === 'tool-error') { console.log('! ' + r.target.id + ': ' + (r.note || 'bad target definition')); continue; }
     if (r.note) console.log('~ ' + r.target.id + ': ' + r.note);
+    let own = 0;
     for (const h of r.zhHits) {
       const key = h.rec.p + '@' + h.at;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const owner = claimed.get(key);
+      if (owner) { r.why = 'the only match is byte ' + key + ', already the site of ' + owner; continue; }
+      claimed.set(key, r.target.id);
       plan.push({ r, h });
+      own++;
     }
+    // Two targets sharing one literal is only possible when a bundle lost its
+    // copy: the second target then resolves to the first target's file. Patching
+    // that byte twice is harmless, reporting it as done is not — the real site is
+    // still Chinese, so the target counts as unlocatable.
+    if (!own) unclaimed.push(r);
+  }
+  for (const r of unclaimed) {
+    console.log('? ' + r.target.id + ': no site of its own — ' + r.why);
+  }
+  // A site that cannot be located means the archive is not the assembly this
+  // patch was verified against, even when package.json says it is. Writing the
+  // sites that were found would leave the app half in English, in a way nobody
+  // can diagnose afterwards, so the whole run stops here — before any backup and
+  // before any byte is written. The fix is to verify the build, not to override.
+  const unusable = resolved.filter((r) => r.state === 'missing' || r.state === 'tool-error' || r.why);
+  if (unusable.length) {
+    console.error('\nRefusing: ' + unusable.length + ' of ' + resolved.length + ' patch sites could not be located (' +
+      unusable.map((r) => r.target.id + ': ' + (r.note || r.why || r.how + ' not found')).join(', ') + ').');
+    console.error('Every verified build has all of them, so this archive is not what its version claims.');
+    console.error('Nothing was written, no backup created. Re-check with `status`; adding the build to');
+    console.error('VERIFIED_BUILDS requires locating all sites in it first.');
+    archive.close();
+    process.exitCode = 1;
+    return;
   }
   if (!plan.length) { console.log('\nNothing to do.'); archive.close(); return; }
 
   console.log('\nPlan (' + plan.length + ' substitution' + (plan.length > 1 ? 's' : '') + ', all size-preserving):');
   for (const p of plan) {
     console.log('  ' + p.r.target.id + '  ' + p.h.rec.p + ' @' + p.h.at +
-      '  -> archive offset ' + (archive.dataOffset + p.h.rec.offset + p.h.at));
+      '  -> archive offset ' + (archive.dataOffset + p.h.rec.offset + p.h.at) +
+      '  matched ' + JSON.stringify(p.h.text));
   }
 
   if (!opts.apply) {
@@ -470,7 +577,7 @@ function cmdPatch(opts) {
   const before = new Asar(asarPath);
   for (const p of plan) {
     const abs = before.dataOffset + p.h.rec.offset + p.h.at;
-    before.writeBytes(abs, Buffer.from(p.r.target.en, 'utf8'));
+    before.writeBytes(abs, p.h.patch);
   }
   before.close();
   archive.close();
@@ -586,15 +693,18 @@ Behaviour:
     this patch was verified against. A build that matches none of them changes
     nothing at all — no scan for patch sites, no write, no backup. Only
     --allow-unsupported-version overrides that, after you have checked the
-    literals yourself.
+    literals and patterns yourself.
   * Every substitution keeps the byte length of the archive, so the asar index
     and all file offsets stay valid — no repacking, no reflow.
   * app.asar.bak-orig holds the pre-patch archive of the current build. It is
     never overwritten; if it belongs to an older build it is rolled aside to
     app.asar.bak-1 (then -2, -3, ...) so restore always points at the state the
     last patch actually replaced.
-  * Targets are located by literal content, not by fixed offsets, so the tool
-    keeps working when the build changes the hashed file names.
+  * Targets are located by content, not by fixed offsets, so the tool keeps
+    working when a build changes the hashed file names. Two of them are matched
+    as patterns, because the minifier renames the variable that holds the i18next
+    fallback between builds; the matched text is printed before anything is
+    written, and every site must be owned by exactly one target.
   * Quit DuMate completely (including the tray icon) before and after patching.
 `;
 

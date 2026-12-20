@@ -20,14 +20,20 @@ Five size-preserving byte substitutions inside `resources/app.asar`:
 | # | Where (inside the asar) | Before | After |
 |---|-------------------------|--------|-------|
 | 1 | `frontend/static/js/<chunk>.js` — desktop platform bridge | `getLanguage:async()=>"zh-CN"` | `getLanguage:async()=>"en-US"` |
-| 2 | `frontend/static/js/index.*.js` — i18next fallback, main window | `ko-KR"],a="zh-CN"` | `ko-KR"],a="en-US"` |
-| 3 | `frontend/static/js/mcp-app.*.js` — i18next fallback, MCP windows | `ko-KR"],n="zh-CN"` | `ko-KR"],n="en-US"` |
+| 2 | `frontend/static/js/index.*.js` — i18next fallback, main window | `ko-KR"],<id>="zh-CN"` | `ko-KR"],<id>="en-US"` |
+| 3 | `frontend/static/js/mcp-app.*.js` — i18next fallback, MCP windows | `ko-KR"],<id>="zh-CN"` | `ko-KR"],<id>="en-US"` |
 | 4 | `frontend/index.html` | `<html lang="zh">` | `<html lang="en">` |
 | 5 | `frontend/mcp-app.html` | `<html lang="zh">` | `<html lang="en">` |
 
 The hashed bundle names in row 1 change from build to build (`8188.87e3b74d.js` in 1.0.100,
-`2932.35b7e50c.js` in 1.0.101, `2924.b15a9d12.js` in 1.0.102), which is why the tool searches for the
-literal instead of trusting an offset.
+`2932.35b7e50c.js` in 1.0.101, `2924.b15a9d12.js` in 1.0.102, `3120.27260411.js` in 1.0.103), which
+is why the tool searches for the literal instead of trusting an offset.
+
+`<id>` in rows 2 and 3 is whatever one-letter name the minifier gave the fallback constant in that
+build: `a`/`n` in 1.0.100–1.0.102, `a`/`o` in 1.0.103. Those two sites are matched as a pattern — the
+identifier is recognised, not pinned, and written back byte-for-byte — so a rename in the next build
+moves only the locale literal. The two bundles are told apart by their stable entry names
+(`index.*.js` and `mcp-app.*.js`), not by the variable.
 
 Row 1 is the one that actually decides the UI language: the app's i18next layer asks
 `window.electronAPI`-backed platform object `getLanguage()`, and that function returns a literal
@@ -37,8 +43,9 @@ platform call is unavailable. Rows 4 and 5 keep the document language consistent
 Every replacement has **exactly the same byte length** as what it replaces (16 bytes total, 5 sites).
 The asar archive is **not repacked**: the header, the file index and every file offset stay bit for
 bit identical, so nothing else in the archive has to be re-addressed. A complete English catalog is
-already shipped in the bundle (the `en-US` dictionary body is 193,248 bytes in 1.0.101 and 201,174
-bytes in 1.0.102), so no translation is invented here.
+already shipped in the bundle: in 1.0.103 the `en-US` dictionary body is 397,944 bytes across 2,319
+top-level keys, all of them plain strings, and every one of the five dictionaries in that build has
+the same 2,319 keys, so no translation is invented here.
 
 ### Requirements
 
@@ -77,7 +84,7 @@ node dumate-loc.js diff               # byte-level diff of app.asar vs. the unto
 node dumate-loc.js restore            # preview rollback
 node dumate-loc.js restore --apply    # roll back to Chinese
 node dumate-loc.js status --asar "D:\path\to\app.asar"   # explicit archive path
-npm test                              # gate + backup-rotation checks on a synthetic archive
+npm test                              # 91 checks on a synthetic archive: gate, sites, backup rotation, refusals
 ```
 
 The tool is safe to re-run: it skips sites that are already English and stops with a diagnostic if a
@@ -93,12 +100,13 @@ inside the archive and compares them with the builds the patch was verified agai
 | qianfan-desktop-app 1.0.100 (build 585) | `d326b8150891e415b6bbb5a190a15c6be8d8c51e` |
 | qianfan-desktop-app 1.0.101 (build 613) | `e94b5c988ab2fa3345c6bbe918e04d587b8246a9` |
 | qianfan-desktop-app 1.0.102 (build 652) | `11f5821d10eab3fe9f549e4ef2dac68278dbba38` |
+| qianfan-desktop-app 1.0.103 (build 676) | `5804e304717bc20c5229b92ad5cfa20b1425ed34` |
 
 *Verified* means the archive was read and all five literals were found exactly once inside the same
 constructs, so the substitutions can be placed with confidence. A build on the list is accepted:
 
 ```
-verified build : qianfan-desktop-app 1.0.102 (build 652, h5 11f5821d10ea)
+verified build : qianfan-desktop-app 1.0.103 (build 676, h5 5804e304717b)
 installed build: MATCHES a verified build
 ```
 
@@ -121,6 +129,27 @@ So a DuMate update can never result in the patch being applied blindly onto a di
 `detect` and `status` stay read-only and always print the verdict. If you have checked the literals
 yourself and want the patch on another build anyway, pass `--allow-unsupported-version`; otherwise
 wait for a release verified against it. New builds are added to the list release by release.
+
+The version stamp is the first gate, not the only one. On a build that passed it, **every** site still
+has to be found: if one cannot be located, or can only be found at a byte that already belongs to
+another target, the run stops before the backup is written and before a single byte changes, because
+patching the remaining four would leave the app half in English in a state nobody can diagnose later.
+This is the verbatim output for that case, from the synthetic archive in `npm test`:
+
+```
+verified build : qianfan-desktop-app 1.0.101 (build 613, h5 e94b5c988ab2)
+installed build: MATCHES a verified build
+~ i18n-default-mcpapp: found outside the expected file(s)
+? i18n-default-mcpapp: no site of its own — the only match is byte frontend/static/js/index.45bc9b92.js@40, already the site of i18n-default-main
+
+Refusing: 1 of 5 patch sites could not be located (i18n-default-mcpapp: found outside the expected file(s)).
+Every verified build has all of them, so this archive is not what its version claims.
+Nothing was written, no backup created. Re-check with `status`; adding the build to
+VERIFIED_BUILDS requires locating all sites in it first.
+```
+
+Both refusals — an unverified version and an unlocatable site — are asserted by `npm test` together
+with the byte-identical result of each (`test/patch-cycle.js`, 91 checks).
 
 ### Rollback
 
@@ -151,16 +180,19 @@ icons.
 ### Limitations and risks
 
 * **An update reverts the patch.** DuMate ships `electron-updater`, so after an update the interface
-  goes back to Chinese and the patched archive is replaced — both the 1.0.101 and the 1.0.102 update
-  overwrote `app.asar` and left no `app.asar.bak-orig` behind, and the update that produced 1.0.101
+  goes back to Chinese and the patched archive is replaced — the 1.0.101, 1.0.102 and 1.0.103 updates
+  each overwrote `app.asar` and left no `app.asar.bak-orig` behind, and the update that produced 1.0.101
   also moved the install from `%LOCALAPPDATA%\Programs\DuMate` to `C:\Program Files\DuMate`. At that
   point `patch` refuses to run against an unverified build by design — take the newest release that
   matches it (see **Releases**), or verify the literals yourself and use `--allow-unsupported-version`.
 * **Verified on Windows 11 x64 with DuMate 1.0.100 (build 585, frontend commit `d326b8150891`),
-  DuMate 1.0.101 (build 613, `e94b5c988ab2`) and DuMate 1.0.102 (build 652, `11f5821d10ea`).** Other
-  builds can rename the hashed JS chunks; the
+  DuMate 1.0.101 (build 613, `e94b5c988ab2`), DuMate 1.0.102 (build 652, `11f5821d10ea`) and DuMate
+  1.0.103 (build 676, `5804e304717b`).** Other builds can rename the hashed JS chunks; the
   tool locates targets by literal content, not by fixed offsets, but it will report `missing` rather
   than guess if the code itself is restructured.
+* A minifier renaming the fallback constant — `n` became `o` in 1.0.103 — does not break the patch:
+  rows 2 and 3 match any identifier and rewrite the locale literal only. What the tool cannot survive
+  is a changed *construct*, and it says so instead of writing a partial patch.
 * Modifying files inside the vendor's install directory may **void support or violate the terms of
   use**. Keep the backup, and reconsider before patching a work or enterprise-managed machine.
 * This project is **not affiliated with, endorsed by, or connected to Baidu**. DuMate and related
@@ -170,12 +202,19 @@ icons.
 ### About a Russian locale
 
 There is none to switch to. The main process lists `SUPPORTED_LOCALES = ['zh-CN','zh-TW','en','ja','ko']`
-(verified again in 1.0.102), and a scan of all 610 frontend records in that build — 81 704 545 bytes of
-payload — finds no `ru` locale code anywhere: zero occurrences of `"ru"`, `'ru'`, `"ru-RU"`, `ru-RU` or
-`lang="ru"` (the 769 loose `"ru` hits are words like `"rupiah"` and `"runScripts"` inside
-`pdf.worker.min.js` and PNG noise). Every dictionary is keyed by the Chinese source string, so Russian
-is a translation project of roughly 3 200 strings — the `en-US` catalog in 1.0.102 has 3 241 top-level
-entries — not a patch. This tool does not attempt it.
+(verified again in 1.0.103, in `build-ts-electron/bridge/ipc/locale/contract.js`) and returns
+`DEFAULT_LOCALE = 'zh-CN'` from `handlers.js`, while `createSetLocaleHandler` only validates its
+argument. A scan of all 617 frontend records of 1.0.103 — 87 698 224 bytes of payload — finds no `ru`
+locale code anywhere: zero occurrences of `"ru"`, `'ru'`, `` `ru` ``, `ru-RU`, `lang="ru"` or
+`locale:"ru"` (the 782 loose `"ru` hits inside the 144 text records are words like `"rupiah"` and
+`"runScripts"`). Cyrillic does appear in the text payload, but only as vendored lookup data — 2 973
+characters in five chunks: two `windows1251:{type:"_sbcs",chars:"…"}` code-page tables, one packed
+`Uint16Array` of code points, the `HTML_ENTITIES` name table (`Acy:"А", acy:"а", …`), and one
+`case"Листы"` branch of a multilingual worksheet-name matcher. None of them is a DuMate interface
+string.
+
+Every dictionary is keyed by the Chinese source string, so Russian is a translation project of 2 319
+strings per catalog, not a patch. This tool does not attempt it.
 
 ### How it works
 
@@ -192,6 +231,7 @@ Each release is pinned to one verified DuMate build and is named after it:
 | English UI patch for DuMate 1.0.100 | `dumate-1.0.100` | 1.0.100 (build 585) |
 | English UI patch for DuMate 1.0.101 | `dumate-1.0.101` | 1.0.101 (build 613) |
 | English UI patch for DuMate 1.0.102 | `dumate-1.0.102` | 1.0.102 (build 652) |
+| English UI patch for DuMate 1.0.103 | `dumate-1.0.103` | 1.0.103 (build 676) |
 
 The version gate in `patch` accepts exactly the builds listed in `VERIFIED_BUILDS`, and each release
 says which of them it was cut for. When DuMate updates and the interface reverts to Chinese, take the
@@ -201,9 +241,10 @@ welcome, and re-running the literal search against the new archive is all a new 
 
 On the machine this patch was developed on, the 1.0.101 update moved the install from the per-user
 directory to `C:\Program Files` and removed the old copy together with its `app.asar.bak-orig`; the
-1.0.102 update stayed in `C:\Program Files\DuMate` and still replaced the archive outright, leaving no
-backup again. That is why `patch` checks which build a leftover backup belongs to and rolls it aside
-rather than trusting it.
+1.0.102 and 1.0.103 updates stayed in `C:\Program Files\DuMate` and still replaced the archive
+outright, leaving no backup again (`detect` reported `backup : none` on 1.0.103 before patching). That
+is why `patch` checks which build a leftover backup belongs to and rolls it aside rather than trusting
+it.
 
 ### License
 
@@ -227,14 +268,20 @@ Qwen Code.
 | № | Где (внутри архива) | Было | Стало |
 |---|---------------------|------|-------|
 | 1 | `frontend/static/js/<chunk>.js` — мост платформенного слоя | `getLanguage:async()=>"zh-CN"` | `getLanguage:async()=>"en-US"` |
-| 2 | `frontend/static/js/index.*.js` — резерв i18next, главное окно | `ko-KR"],a="zh-CN"` | `ko-KR"],a="en-US"` |
-| 3 | `frontend/static/js/mcp-app.*.js` — резерв i18next, окна MCP | `ko-KR"],n="zh-CN"` | `ko-KR"],n="en-US"` |
+| 2 | `frontend/static/js/index.*.js` — резерв i18next, главное окно | `ko-KR"],<id>="zh-CN"` | `ko-KR"],<id>="en-US"` |
+| 3 | `frontend/static/js/mcp-app.*.js` — резерв i18next, окна MCP | `ko-KR"],<id>="zh-CN"` | `ko-KR"],<id>="en-US"` |
 | 4 | `frontend/index.html` | `<html lang="zh">` | `<html lang="en">` |
 | 5 | `frontend/mcp-app.html` | `<html lang="zh">` | `<html lang="en">` |
 
 Хеш-имена чанков в строке 1 меняются от сборки к сборке (`8188.87e3b74d.js` в 1.0.100,
-`2932.35b7e50c.js` в 1.0.101, `2924.b15a9d12.js` в 1.0.102), поэтому инструмент ищет литерал по
-содержимому, а не доверяет смещению.
+`2932.35b7e50c.js` в 1.0.101, `2924.b15a9d12.js` в 1.0.102, `3120.27260411.js` в 1.0.103), поэтому
+инструмент ищет литерал по содержимому, а не доверяет смещению.
+
+`<id>` в строках 2 и 3 — это то однобуквенное имя, которое минификатор дал резервной константе в
+конкретной сборке: `a`/`n` в 1.0.100–1.0.102 и `a`/`o` в 1.0.103. Эти два места ищутся по шаблону:
+имя переменной распознаётся, но не фиксируется и возвращается в архив байт в байт, поэтому переименование
+в следующей сборке сдвигает только литерал значения языка. Два бандла различаются по стабильным именам
+точек входа (`index.*.js` и `mcp-app.*.js`), а не по букве переменной.
 
 Решающая — строка 1. Слой i18next в приложении спрашивает язык у платформенного объекта через
 `getLanguage()`, а эта функция возвращает строковый литерал и не читает никаких настроек.
@@ -243,8 +290,9 @@ Qwen Code.
 
 Каждая замена совпадает по длине с исходным текстом (всего 16 байт на 5 мест). Архив **не
 пересобирается**: заголовок, индекс файлов и все смещения остаются побитово идентичными, поэтому
-переадресовывать в архиве больше ничего не нужно. Полный английский словарь уже лежит в сборке
-(тело словаря `en-US` — 193 248 байт в 1.0.101 и 201 174 байт в 1.0.102): ничего
+переадресовывать в архиве больше ничего не нужно. Полный английский словарь уже лежит в сборке:
+в 1.0.103 тело словаря `en-US` занимает 397 944 байт и содержит 2 319 ключей верхнего уровня, все они
+обычные строки, и во всех пяти словарях этой сборки ровно столько же ключей — ничего
 машинно-догенерированного сюда не добавляется.
 
 ### Требования
@@ -286,7 +334,7 @@ node dumate-loc.js diff               # побайтовое сравнение 
 node dumate-loc.js restore            # пробный откат
 node dumate-loc.js restore --apply    # вернуть китайский
 node dumate-loc.js status --asar "D:\path\to\app.asar"   # явный путь к архиву
-npm test                              # проверка гейта и ротации копии на синтетическом архиве
+npm test                              # 91 проверка гейта, мест патча, ротации копии и отказа
 ```
 
 Инструмент можно запускать повторно: уже переведённые места он пропускает, а если литерал не
@@ -302,12 +350,13 @@ npm test                              # проверка гейта и рота�
 | qianfan-desktop-app 1.0.100 (build 585) | `d326b8150891e415b6bbb5a190a15c6be8d8c51e` |
 | qianfan-desktop-app 1.0.101 (build 613) | `e94b5c988ab2fa3345c6bbe918e04d587b8246a9` |
 | qianfan-desktop-app 1.0.102 (build 652) | `11f5821d10eab3fe9f549e4ef2dac68278dbba38` |
+| qianfan-desktop-app 1.0.103 (build 676) | `5804e304717bc20c5229b92ad5cfa20b1425ed34` |
 
 «Проверен» означает: архив прочитан, все пять литералов найдены в нём ровно по одному разу в тех же
 конструкциях, поэтому замены можно ставить уверенно. Сборка из списка принимается:
 
 ```
-verified build : qianfan-desktop-app 1.0.102 (build 652, h5 11f5821d10ea)
+verified build : qianfan-desktop-app 1.0.103 (build 676, h5 5804e304717b)
 installed build: MATCHES a verified build
 ```
 
@@ -330,6 +379,27 @@ Refusing: the installed build is not one of the builds this patch was verified a
 `status` остаются только для чтения и всегда печатают вердикт. Если вы сами сверили литералы и хотите
 патч на другой сборке — передайте `--allow-unsupported-version`; иначе дождитесь релиза, проверенного
 для неё. Новые сборки добавляются в список релиз за релизом.
+
+Отпечаток версии — первые ворота, но не единственные. В сборке, которые их прошла, должны найтись
+**все** места: если одно не находится или находится только там, где уже стоит место другой цели, запуск
+останавливается до создания резервной копии и до изменения хоть одного байта. Иначе четыре места
+окажутся переведёнными, приложение — наполовину английским, а причину потом никто не восстановит.
+Ниже — дословный вывод такого отказа на синтетическом архиве из `npm test`:
+
+```
+verified build : qianfan-desktop-app 1.0.101 (build 613, h5 e94b5c988ab2)
+installed build: MATCHES a verified build
+~ i18n-default-mcpapp: found outside the expected file(s)
+? i18n-default-mcpapp: no site of its own — the only match is byte frontend/static/js/index.45bc9b92.js@40, already the site of i18n-default-main
+
+Refusing: 1 of 5 patch sites could not be located (i18n-default-mcpapp: found outside the expected file(s)).
+Every verified build has all of them, so this archive is not what its version claims.
+Nothing was written, no backup created. Re-check with `status`; adding the build to
+VERIFIED_BUILDS requires locating all sites in it first.
+```
+
+Оба отказа — непроверенная версия и ненайденное место — проверяются в `test/patch-cycle.js` вместе с
+тем, что архив после них остаётся побитово идентичным.
 
 ### Откат
 
@@ -359,17 +429,23 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 ### Ограничения и риски
 
 * **Обновление приложения снимает патч.** В DuMate есть `electron-updater`: после обновления интерфейс
-  возвращается к китайскому, а изменённый архив подменяется новым — оба обновления, 1.0.101 и 1.0.102,
-  перезаписали `app.asar` и не оставили `app.asar.bak-orig`, а обновление, которое принесло 1.0.101,
+  возвращается к китайскому, а изменённый архив подменяется новым — обновления 1.0.101, 1.0.102 и
+  1.0.103 каждое перезаписало `app.asar` и не оставило `app.asar.bak-orig`, а обновление, которое
+  принесло 1.0.101,
   ещё и перенесло установку из `%LOCALAPPDATA%\Programs\DuMate` в `C:\Program Files\DuMate`. На
   непроверенную сборку `patch` отказывается работать — это поведение по замыслу: возьмите свежий релиз
   под эту сборку (см. **Релизы**) либо сами сверьте литералы и используйте
   `--allow-unsupported-version`.
 * **Проверено на Windows 11 x64 в сборках DuMate 1.0.100 (build 585, коммит фронтенда `d326b8150891`),
-  1.0.101 (build 613, `e94b5c988ab2`) и 1.0.102 (build 652, `11f5821d10ea`).**
+  1.0.101 (build 613, `e94b5c988ab2`), 1.0.102 (build 652, `11f5821d10ea`) и 1.0.103 (build 676,
+  `5804e304717b`).**
   В других сборках могут измениться хеши в именах JS-чанков; инструмент ищет места по содержимому
   литерала, а не по жёстко заданным смещениям, но при перестройке кода сообщит `missing`, а не
   будет угадывать.
+* Переименование переменной резервного языка минификатором — в 1.0.103 `n` стало `o` — патч не ломает:
+  строки 2 и 3 совпадают с любым идентификатором, а меняется только литерал значения языка.
+  Непреодолимо лишь изменение самой конструкции — и тогда инструмент сообщает об этом, вместо того
+  чтобы ставить неполный патч.
 * Правка файлов в каталоге вендора может **лишить вас поддержки или нарушить условия использования**.
   Держите резервную копию и подумайте дважды перед патчем рабочего или корпоративного компьютера.
 * Проект **не связан с Baidu и не одобрен ею**. DuMate и связанные названия — товарные знаки
@@ -385,13 +461,20 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 ### Русская локаль
 
 Её в приложении нет. В Electron-слое список поддерживаемых языков —
-`['zh-CN', 'zh-TW', 'en', 'ja', 'ko']` (сверено заново в 1.0.102), и скан всех 610 записей `frontend/`
-этой сборки (81 704 545 байт) не содержит кода `ru` вообще: ноль вхождений `"ru"`, `'ru'`, `"ru-RU"`,
-`ru-RU`, `lang="ru"` (769 совпадений по `"ru` — это слова вроде `"rupiah"` и `"runScripts"` в
-`pdf.worker.min.js` и шум в PNG-файлах). Ни одного словаря для `ru` в сборке не найдено.
+`['zh-CN', 'zh-TW', 'en', 'ja', 'ko']` (сверено заново в 1.0.103, файл
+`build-ts-electron/bridge/ipc/locale/contract.js`), `handlers.js` возвращает `DEFAULT_LOCALE = 'zh-CN'`,
+а `createSetLocaleHandler` только проверяет аргумент. Скан всех 617 записей `frontend/` сборки 1.0.103
+(87 698 224 байт) не содержит кода `ru` вообще: ноль вхождений `"ru"`, `'ru'`, `` `ru` ``, `ru-RU`,
+`lang="ru"`, `locale:"ru"` (782 совпадения по `"ru` в 144 текстовых записях — это слова вроде
+`"rupiah"` и `"runScripts"`). Кириллица в текстовой части тоже есть, но только как данные библиотек:
+2 973 символа в пяти чанках — две таблицы кодовой страницы вида `windows1251:{type:"_sbcs",chars:"…"}`,
+один упакованный `Uint16Array` кодовых точек, таблица имён `HTML_ENTITIES` (`Acy:"А", acy:"а", …`)
+и одна ветка `case"Листы"` в многоязычном сопоставителе имён листов. Ни одна из них не относится к
+интерфейсу DuMate.
+
 Ключами словарей выступают китайские исходные строки, поэтому русская локаль — это не переключатель,
-а самостоятельный перевод всего каталога (в словаре `en-US` сборки 1.0.102 — 3 241 запись верхнего
-уровня). Этот инструмент его не делает.
+а самостоятельный перевод всего каталога: 2 319 строк в каждом словаре сборки 1.0.103. Этот инструмент
+его не делает.
 
 ### Релизы
 
@@ -402,6 +485,7 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 | English UI patch for DuMate 1.0.100 | `dumate-1.0.100` | 1.0.100 (build 585) |
 | English UI patch for DuMate 1.0.101 | `dumate-1.0.101` | 1.0.101 (build 613) |
 | English UI patch for DuMate 1.0.102 | `dumate-1.0.102` | 1.0.102 (build 652) |
+| English UI patch for DuMate 1.0.103 | `dumate-1.0.103` | 1.0.103 (build 676) |
 
 Гейт версии в `patch` принимает ровно сборки из списка `VERIFIED_BUILDS`, и каждый релиз говорит, для
 какой из них выпущен. Когда DuMate обновится и интерфейс вернётся к китайскому, берите последний
@@ -410,8 +494,9 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 нужно лишь заново поискать литералы в свежем архиве.
 
 На машине, где делался этот патч, обновление 1.0.101 перенесло установку из каталога пользователя в
-`C:\Program Files` и вместе со старой копией стёрло `app.asar.bak-orig`; обновление 1.0.102 осталось в
-`C:\Program Files\DuMate`, но архив тоже был заменён целиком, и резервной копии снова не стало. Поэтому
+`C:\Program Files` и вместе со старой копией стёрло `app.asar.bak-orig`; обновления 1.0.102 и 1.0.103
+остались в `C:\Program Files\DuMate`, но архив тоже был заменён целиком, и резервной копии снова не
+стало (`detect` на 1.0.103 перед патчем показал `backup : none`). Поэтому
 `patch` проверяет, к какой сборке относится оставшаяся копия, и перекладывает её, вместо того чтобы
 слепо доверять.
 
