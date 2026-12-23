@@ -175,10 +175,13 @@ This patch changes the **interface language only**. Expect these to remain Chine
 * Any Chinese literal in the UI that bypasses the translation catalog.
 * Everything the model generates: answers, agent plans, tool descriptions, error text from the server.
 
-Confirmed on 1.0.102 and 1.0.103 after launching the patched build: the interface is English, and the
-Chinese that remains is exactly this list — individual entries of the native menu, which are identified
-by their icons. The report on 1.0.103 was that it covered more of the interface than the two builds
-before it.
+Confirmed on 1.0.102, 1.0.103 and 1.0.104 after launching the patched build: the interface is English, and
+the Chinese that remains is exactly this list. On 1.0.102 and 1.0.103 it was individual entries of the
+native menu, which are identified by their icons, and 1.0.103 was reported as covering more of the
+interface than the two builds before it. On 1.0.104 the report was that more than 70% of the interface is
+English and the only Chinese left is in the promotional banners — copy that never goes through the
+translation catalogs, so the patch has nothing to rewrite there — and the translation was accepted as good
+enough to work with.
 
 ### Limitations and risks
 
@@ -431,9 +434,12 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 * Китайские литералы в интерфейсе, которые обращуются мимо словаря переводов.
 * Всё, что генерирует модель: ответы, планы агента, описания инструментов, ошибки с сервера.
 
-Проверено на 1.0.102 и 1.0.103 после запуска пропатченной сборки: интерфейс английский, а китайским
-остаётся ровно перечисленное выше — отдельные пункты системного меню, которые узнаются по пиктограммам.
-Про сборку 1.0.103 отзыв был такой: закрыто больше интерфейса, чем в двух предыдущих.
+Проверено на 1.0.102, 1.0.103 и 1.0.104 после запуска пропатченной сборки: интерфейс английский, а
+китайским остаётся ровно перечисленное выше. На 1.0.102 и 1.0.103 это были отдельные пункты системного
+меню, которые узнаются по пиктограммам, причём про 1.0.103 отзыв был такой: закрыто больше интерфейса, чем
+в двух предыдущих сборках. На 1.0.104 отзыв был такой: переведено больше 70% интерфейса, и китайским
+остался только рекламный баннер — текст, который не проходит через словари переводов, поэтому патчу там
+нечего менять; перевод принят, работать можно.
 
 ### Ограничения и риски
 

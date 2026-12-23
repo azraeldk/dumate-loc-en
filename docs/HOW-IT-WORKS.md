@@ -607,7 +607,7 @@ name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].
 | 1.0.101 | 613 | `e94b5c988ab2…` | literal search, applied patch, byte diff, English UI in use until the 1.0.102 update |
 | 1.0.102 | 652 | `11f5821d10ea…` | literal search, applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.103 | 676 | `5804e304717b…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
-| 1.0.104 | 678 | `aef0d438ef99…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup |
+| 1.0.104 | 678 | `aef0d438ef99…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 
 An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
@@ -734,10 +734,18 @@ unchanged and only the chunk name had moved.
   seven.
 * **1.0.103 launch check: closed.** The patched 1.0.103 build was started on 23.12.2026 and the interface
   was English; the report was that it covered more of the UI than 1.0.101 and 1.0.102 had, with the same
-  residual — individual native-menu items, recognised by their icons. The byte-level facts for 1.0.104 above
-  are measured; its launch check is the next thing to do, and is recorded here once it has actually been made.
+  residual — individual native-menu items, recognised by their icons.
+* **1.0.104 launch check: closed.** The patched 1.0.104 build was started on 23.12.2026: more than 70% of
+  the interface is English and the only Chinese the report names is the promotional banners. The verdict was
+  that the translation is good enough to work with. Two things are worth separating here. The banners are the
+  other residual class from **What stays Chinese** — copy that never goes through the i18n catalogs, so
+  changing the locale fallback has nothing to rewrite — and the report does not mention the native menu,
+  which the archive measurement still predicts: `build-ts-electron/ui/menu.js` carries 31 `label:` literals
+  and no locale lookup in this build. Whether a given banner is served by the backend or hardcoded in the
+  archive cannot be told without that banner's actual string, and that check was not done for this release.
 * Launching the app and confirming the interface renders in English — done for 1.0.100 at the time of
-  the original patch, for 1.0.102 on 12.12.2026 and for 1.0.103 on 23.12.2026: the report each time was
-  that the interface is English enough to work in, with only individual native-menu items still Chinese,
-  where the icon carries the meaning. That residual is the documented cost of not repacking
+  the original patch, for 1.0.102 on 12.12.2026, for 1.0.103 and for 1.0.104 on 23.12.2026: the report each
+  time was that the interface is English enough to work in. For 1.0.100–1.0.103 that meant only individual
+  native-menu items still Chinese, where the icon carries the meaning; for 1.0.104 it meant the promotional
+  banners. That menu residual is the documented cost of not repacking
   `build-ts-electron/ui/menu.js`.
