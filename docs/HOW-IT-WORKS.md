@@ -491,6 +491,103 @@ body, because English values are full of commas. The two methods are not compara
 2,319 here as a decrease against 3,241 there; within 1.0.103 the same string-aware walk gives 2,319 for
 every one of the five dictionaries, and 0 nested objects.
 
+## What the 1.0.104 update changed
+
+Fourth update, fourth time the archive was replaced without leaving a backup: `detect` reported
+`backup : none` again, and the patched 1.0.103 went with it. This is also the first update that needed no
+change to `TARGETS` at all, which is the whole point of the previous section — so the interesting part of
+1.0.104 is what did *not* move.
+
+1.0.103 figures are from the section above, measured while that build was installed; its archive no longer
+exists on disk, so the comparison below is against recorded numbers rather than against bytes. 1.0.104
+figures were measured from the new archive.
+
+| | 1.0.103 | 1.0.104 |
+|---|---|---|
+| install dir | `C:\Program Files\DuMate` | unchanged |
+| `app.asar` | 116,748,443 B | 116,787,550 B |
+| header block / `dataOffset` | 1,383,672 / 1,383,680 | 1,385,504 / 1,385,512 |
+| files | 5,340 | 5,347 |
+| sha256, untouched | `944503cf3074775c…` | `e9097be10e7d67da0a916e8a7a9c6d3cc23166d978a5554cb7dc63e4040fb1df` |
+| Electron fuses | `101100011`, integrity off | unchanged |
+| catalog chunk | `frontend/static/js/3120.27260411.js` | `frontend/static/js/1084.b8a481c9.js` |
+| fallback constant, index bundle | `a="zh-CN"` | `a="zh-CN"` (unchanged) |
+| fallback constant, mcp-app bundle | `o="zh-CN"` | `o="zh-CN"` (unchanged) |
+| five dictionary bodies | 397,944 / 479,788 / 442,963 / 368,470 / 366,143 B | the same five lengths |
+
+### The five sites in 1.0.104
+
+Same style as the tables above — in-file offsets from the plan, absolute archive offsets of each match
+(`dataOffset` 1,385,512 plus the file's offset in the index):
+
+| Site | 1.0.103 | 1.0.104 |
+|---|---|---|
+| `getLanguage:async()=>"zh-CN"` | `3120.27260411.js` @ 88 245 916 (in-file 862 402) | `1084.b8a481c9.js` @ 86 670 888 (in-file 862 649) |
+| i18next fallback, main window | `index.0e2bc567.js` @ 109 822 294 (in-file 556 126) | `index.83fb5e0a.js` @ 109 858 153 (in-file 556 430) |
+| i18next fallback, MCP windows | `mcp-app.2fda3d64.js` @ 112 295 949 (in-file 131 651) | `mcp-app.5d711fda.js` @ 112 334 875 (in-file 131 510) |
+| `frontend/index.html` | @ 31 751 992 (in-file 16) | @ 31 753 823 (in-file 16) |
+| `frontend/mcp-app.html` | @ 31 754 152 (in-file 346) | @ 31 755 983 (in-file 346) |
+
+Every JS site stayed in its own bundle and within a few hundred bytes of the same place inside it — 247 in
+the catalog chunk, 304 in the index bundle, −141 in the MCP bundle — while the archive underneath them grew
+by 39 KB and gained 7 files. The two HTML in-file offsets, 16 and 346, are now identical in three builds
+running. Nothing was `missing`, nothing tried to borrow another target's byte, and `status` said
+`targets pending: 5/5` before the write.
+
+This is the verbatim plan, run with no override because the build was on the list by then:
+
+```
+verified build : qianfan-desktop-app 1.0.104 (build 678, h5 aef0d438ef99)
+installed build: MATCHES a verified build
+
+Plan (5 substitutions, all size-preserving):
+  platform-language  frontend/static/js/1084.b8a481c9.js @862649  -> archive offset 86670888  matched "getLanguage:async()=>\"zh-CN\""
+  i18n-default-main  frontend/static/js/index.83fb5e0a.js @556430  -> archive offset 109858153  matched "ko-KR\"],a=\"zh-CN\""
+  i18n-default-mcpapp  frontend/static/js/mcp-app.5d711fda.js @131510  -> archive offset 112334875  matched "ko-KR\"],o=\"zh-CN\""
+  html-lang-index  frontend/index.html @16  -> archive offset 31753823  matched "<html lang=\"zh\">"
+  html-lang-mcpapp  frontend/mcp-app.html @346  -> archive offset 31755983  matched "<html lang=\"zh\">"
+```
+
+The byte-accurate context around the two pattern hits is the same construct the 1.0.103 section quotes,
+with the chunk preamble renamed around it (both lines below were read back from the patched archive, which
+is why they show `en-US`):
+
+```
+index.83fb5e0a.js     let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],a="en-US",o=(0,s.Q_)();function l(e){return"string"==typeof e&&n.includes(e)}
+mcp-app.5d711fda.js   let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],o="en-US",a=(0,r.Q_)();function l(e){"u">typeof document&&(document.documentElement.lang="string"==typeof e&&n.i…
+```
+
+### What was re-measured instead of assumed
+
+Three things would have changed this release if they had moved, so all three were measured again:
+
+* **The letters.** 1.0.104 kept `a` in the index bundle and `o` in the MCP bundle. Had the targets still
+  pinned the 1.0.102 letters, this build would have reported `missing` twice and been refused. The pattern
+  rule from the previous cycle is what turned an update into a one-line change to `VERIFIED_BUILDS`.
+* **The catalogs.** Each of the five bodies was measured again in 1.0.104: 397,944 / 479,788 / 442,963 /
+  368,470 / 366,143 bytes, 2,319 top-level keys each, no nested objects. Equal lengths and equal key counts
+  are not equal *content*, and the 1.0.103 archive is gone, so this document says "the same size", not
+  "identical".
+* **The locale contract.** `build-ts-electron/bridge/ipc/locale/contract.js` (483 B) still reads
+  `SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']`, `handlers.js` (1,265 B) still returns
+  `DEFAULT_LOCALE = 'zh-CN'`, and `build-ts-electron/ui/menu.js` (4,658 B) still has 31 `label:` literals
+  and no occurrence of the word `locale` anywhere — which is why the native menu stays Chinese after the
+  patch.
+
+Russian is still not a locale in this app: 624 `frontend/` records, 87 735 499 bytes of payload, zero
+occurrences of `"ru"`, `'ru'`, `` `ru` ``, `ru-RU` or `lang="ru"`. Two western codes did turn up and both
+are vendor data, not new language support: `"fr"` appears twice in a locale-name alias table
+(`fr_BE:"fr",fr_CA:"fr-ca"`, in `frontend/a2ui-sandbox/a2uiSandboxFrame.html` and
+`frontend/static/js/8597.cfe8bedc.js`) and once as an SVG attribute name
+(`setAttributeNS(null,"fr",h)` — a radial-gradient focal radius), while the single `"es"` is a license
+header line (`lodash modularize exports="es"`). The Cyrillic census is likewise all third-party: 2 973
+characters across five chunks, each one identified by reading the code around it — two
+`windows1251:{type:"_sbcs",chars:"…"}` code-page tables (`2313.1565e1c7.js` and `8597.cfe8bedc.js`,
+1 371 each), a packed `new Uint16Array('…')` of code points inside the KaTeX chunk
+(`9108.ec883641.js`, 134), the `HTML_ENTITIES` name table (`async/6241.563a703e.js`, 92, where `Acy:"А",
+acy:"а"` sits between `Acirc` and `AElig`), and one worksheet-name branch of a spreadsheet parser
+(`async/3656.2e91d434.js`, 5: `case"Worksheets":case"工作表":case"Листы":case"أوراق العمل"`).
+
 ## Version gate
 
 Unique-literal matching is a good guard, but it is not enough on its own: a future build could rename
@@ -509,7 +606,8 @@ name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].
 | 1.0.100 | 585 | `d326b8150891…` | literal search, applied patch, English UI after launch |
 | 1.0.101 | 613 | `e94b5c988ab2…` | literal search, applied patch, byte diff, English UI in use until the 1.0.102 update |
 | 1.0.102 | 652 | `11f5821d10ea…` | literal search, applied patch, byte diff against the untouched backup, English UI after launch |
-| 1.0.103 | 676 | `5804e304717b…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup |
+| 1.0.103 | 676 | `5804e304717b…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
+| 1.0.104 | 678 | `aef0d438ef99…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup |
 
 An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
@@ -520,7 +618,10 @@ The practical consequence: after a DuMate update the interface returns to Chines
 assembly. Releases are therefore pinned to builds — one release per verified build — and admitting a
 new build means re-deriving the five sites against that exact archive. Admitting 1.0.103 is what produced
 the pattern targets and the ownership guard described above: the gate says *"this build is unknown, stop"*,
-and the site scan has to be able to say *"this build is not what it claims"* just as firmly.
+and the site scan has to be able to say *"this build is not what it claims"* just as firmly. Admitting
+1.0.104, by contrast, was one entry in `VERIFIED_BUILDS` — the re-derivation is still required (the sites
+were located again from scratch before the build was accepted), but the tooling no longer had to change to
+survive it.
 
 ## What was deliberately left alone
 
@@ -604,6 +705,16 @@ unchanged and only the chunk name had moved.
   files at 31 752 004 and 31 754 164, and two per JS site at 88 245 938/88 245 941,
   109 822 305/109 822 308 and 112 295 960/112 295 963 — all inside the five planned targets, and
   `status` afterwards reports `targets pending: 0/5` with every site `patched … [en]`.
+* **1.0.104 applied on the same machine** (elevated, fourth time): the untouched archive hashed
+  `e9097be10e7d67da0a916e8a7a9c6d3cc23166d978a5554cb7dc63e4040fb1df` and the copy written to
+  `app.asar.bak-orig` hashes identically; after the patch the live file is
+  `7b96a35e428deda575bb6ddb7ab958b8e7da58aa4ac82410b194aeb4d98125ce`. Size still 116 787 550 bytes, header
+  byte-identical to that backup, `diff` again 16 bytes in 8 runs: single runs in the two HTML files at
+  31 753 835 and 31 755 995, and two per JS site at 86 670 910/86 670 913, 109 858 164/109 858 167 and
+  112 334 886/112 334 889. Each run sits at the fixed distance from its planned match that the locale
+  literal has inside it — 22 bytes for `getLanguage:async()=>`, 11 for `ko-KR"],a=`, 12 for
+  `<html lang=` — and nowhere else; `status` afterwards reports `targets pending: 0/5` with every site
+  `patched … [en]`.
 * **What the previous version of the tool said about 1.0.103**: running the 1.2.0 `dumate-loc.js`
   (`git show HEAD:dumate-loc.js`) against that same untouched backup returns the block quoted above —
   `i18n-default-mcpapp  missing  -`, `targets pending: 4/5`. In that version `patch` skipped a `missing`
@@ -615,11 +726,18 @@ unchanged and only the chunk name had moved.
   **91 checks passing**, including the three new groups — the fallback sites resolve against renamed
   variables (`n`, `o`, `_`), a target that can only borrow another target's byte aborts the run before
   any backup or write, and a literal that is gone everywhere is reported `missing` rather than skipped.
-* **1.0.103 launch check: outstanding.** The byte-level facts above are all this document claims for that
-  build; whether the interface renders in English after a restart is a separate observation, recorded in
-  the release notes once it has actually been made.
+* `npm test` after the 1.0.104 changes: **112 checks passing**. Six of them are the gate accepting the new
+  build; the rest are a tenth group that rebuilds the 1.0.104 layout — the catalog chunk under its new
+  name, the two bundles under theirs, the letters `a` and `o` — and runs plan → apply → status → diff →
+  restore over it with no change to `TARGETS`. The old hashed names are emptied in that fixture, because in
+  a real build each site lives in exactly one bundle and the group has to assert five substitutions, not
+  seven.
+* **1.0.103 launch check: closed.** The patched 1.0.103 build was started on 23.12.2026 and the interface
+  was English; the report was that it covered more of the UI than 1.0.101 and 1.0.102 had, with the same
+  residual — individual native-menu items, recognised by their icons. The byte-level facts for 1.0.104 above
+  are measured; its launch check is the next thing to do, and is recorded here once it has actually been made.
 * Launching the app and confirming the interface renders in English — done for 1.0.100 at the time of
-  the original patch, and for 1.0.102 on 12.12.2026 after this build was applied: the report was that
-  the interface is English enough to work in, with only individual native-menu items still Chinese,
+  the original patch, for 1.0.102 on 12.12.2026 and for 1.0.103 on 23.12.2026: the report each time was
+  that the interface is English enough to work in, with only individual native-menu items still Chinese,
   where the icon carries the meaning. That residual is the documented cost of not repacking
   `build-ts-electron/ui/menu.js`.

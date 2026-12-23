@@ -13,6 +13,8 @@
 //   * a build where one site cannot be located is refused in full, never
 //     half-patched, including a target that can only borrow another target's
 //     location because its own bundle lost the construct
+//   * a build where every file name and byte offset moved, but the constructs did
+//     not, is patched without editing TARGETS
 //   * an existing backup from another build is rolled to .bak-1 and replaced by
 //     a backup of the archive that is about to be modified
 //   * the substitutions are size-preserving and idempotent
@@ -31,6 +33,7 @@ const B100 = { version: '1.0.100', buildVersion: '585', commit: 'd326b8150891e41
 const B101 = { version: '1.0.101', buildVersion: '613', commit: 'e94b5c988ab2fa3345c6bbe918e04d587b8246a9' };
 const B102 = { version: '1.0.102', buildVersion: '652', commit: '11f5821d10eab3fe9f549e4ef2dac68278dbba38' };
 const B103 = { version: '1.0.103', buildVersion: '676', commit: '5804e304717bc20c5229b92ad5cfa20b1425ed34' };
+const B104 = { version: '1.0.104', buildVersion: '678', commit: 'aef0d438ef991c432fbd9858958049847a170392' };
 const BOGUS = { version: '1.0.999', buildVersion: '900', commit: '0000000000000000000000000000000000000000' };
 
 // The five literals from TARGETS, embedded the way the real bundles embed them.
@@ -117,7 +120,7 @@ fs.mkdirSync(TMP, { recursive: true });
 
 console.log('1. every build on the verified list is accepted by the gate');
 let r;
-for (const id of [B100, B101, B102, B103]) {
+for (const id of [B100, B101, B102, B103, B104]) {
   reset(id);
   r = run('patch');
   check(id.version + ': dry run exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
@@ -183,9 +186,9 @@ r = run('restore');
 check('restore dry run reports a source', r.stdout.indexOf('Would copy') !== -1, contains(r.stdout, 'Would copy'));
 
 console.log('7. the fallback targets follow the minifier, not a pinned letter');
-// 1.0.100-1.0.102 named the MCP fallback constant `n`, 1.0.103 named it `o`. The
-// construct is identical, so the name is matched as an identifier and rewritten
-// byte-for-byte; only the locale literal moves.
+// 1.0.100-1.0.102 named the MCP fallback constant `n`, 1.0.103 and 1.0.104 named it
+// `o`. The construct is identical, so the name is matched as an identifier and
+// rewritten byte-for-byte; only the locale literal moves.
 for (const [iv, mv] of [['a', 'n'], ['a', 'o'], ['t', '_']]) {
   const over = {
     'frontend/static/js/index.45bc9b92.js':
@@ -250,6 +253,60 @@ check('gone: no backup created', countBackups() === 0, 'found ' + countBackups()
 r = run('status');
 check('gone: status reports it missing', /platform-language\s+missing/.test(r.stdout), r.stdout);
 check('gone: status stays read-only (exit 0)', r.status === 0, 'status=' + r.status);
+
+console.log('10. every file renamed, nothing rewritten: the 1.0.104 layout');
+// DuMate 1.0.104 carries the same five constructs as 1.0.103 in archives with new
+// hashed names (the catalog chunk moved from 3120.* to 1084.*), at byte offsets that
+// share no digit with the previous build. TARGETS needed no edit for it. This case is
+// the regression test for that claim: a fixture assembled from the 1.0.104 file names
+// and the 1.0.104 variable letters must go through the whole cycle unmodified. The
+// 1.0.101 file names from FILES are emptied here, because in a real build each site
+// lives in exactly one bundle and this case has to assert the same count.
+const V104 = {
+  'frontend/static/js/2932.35b7e50c.js': 'const gone={"zh-CN":"zh-CN","en-US":"en"};',
+  'frontend/static/js/index.45bc9b92.js': 'const gone=[];function t(e){return e}',
+  'frontend/static/js/mcp-app.f6f7c0fc.js': 'const gone=[];function t(e){return e}',
+  'frontend/static/js/1084.b8a481c9.js':
+    'let f={platform:"desktop",env:(0,p.u)(),getLanguage:async()=>"zh-CN",setLanguage:async e=>{' +
+    'if(!window.electronAPI.setLocale)throw Error("E")}};const catalog={en:"Scan completed",zh:"\u626b\u63cf"};',
+  'frontend/static/js/index.83fb5e0a.js':
+    'i(12279),r=i(31848);let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],a="zh-CN",o=(0,s.Q_)();' +
+    'function l(e){return"string"==typeof e&&n.includes(e)}',
+  'frontend/static/js/mcp-app.5d711fda.js':
+    'i(12279),s=i(31848);let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],o="zh-CN",a=(0,r.Q_)();' +
+    'function l(e){"u">typeof document&&(document.documentElement.lang=e)}',
+};
+reset(B104, V104);
+const pristine104 = sha256(ASAR);
+r = run('patch');
+check('renamed: gate matches 1.0.104', r.stdout.indexOf('MATCHES a verified build') !== -1, r.stdout);
+check('renamed: five substitutions planned', (r.stdout.match(/^ {2}\S+  frontend\//gm) || []).length === 5, r.stdout);
+check('renamed: getter found in the renamed chunk', r.stdout.indexOf('platform-language  frontend/static/js/1084.b8a481c9.js') !== -1, r.stdout);
+check('renamed: fallbacks found in the renamed bundles',
+  r.stdout.indexOf('i18n-default-main  frontend/static/js/index.83fb5e0a.js') !== -1 &&
+  r.stdout.indexOf('i18n-default-mcpapp  frontend/static/js/mcp-app.5d711fda.js') !== -1, r.stdout);
+check('renamed: old chunk name unused', r.stdout.indexOf('2932.35b7e50c.js') === -1, r.stdout);
+check('renamed: 1.0.104 letters echoed',
+  r.stdout.indexOf(JSON.stringify('ko-KR"],a="zh-CN"')) !== -1 &&
+  r.stdout.indexOf(JSON.stringify('ko-KR"],o="zh-CN"')) !== -1, r.stdout);
+r = run('patch', '--apply', '--force');
+check('renamed: apply exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
+check('renamed: all five patched', (r.stdout.match(/  patched  /g) || []).length === 5, r.stdout);
+{
+  const buf = fs.readFileSync(ASAR);
+  const pristine = Buffer.from(buildArchive(B104, V104));
+  const headLen = 8 + pristine.readUInt32LE(4);
+  check('renamed: size preserved', buf.length === pristine.length);
+  check('renamed: header untouched', buf.slice(0, headLen).equals(pristine.slice(0, headLen)));
+  check('renamed: chinese getter gone', buf.indexOf('getLanguage:async()=>"zh-CN"') === -1);
+  check('renamed: both fallbacks moved', buf.indexOf('"],a="en-US"') !== -1 && buf.indexOf('"],o="en-US"') !== -1);
+}
+r = run('status');
+check('renamed: status reports nothing pending', r.stdout.indexOf('targets pending: 0/5') !== -1, r.stdout);
+r = run('diff');
+check('renamed: sixteen bytes in eight runs', /differing bytes: 16 in 8 run\(s\)/.test(r.stdout), r.stdout);
+r = run('restore', '--apply');
+check('renamed: restore returns the pristine archive', r.status === 0 && sha256(ASAR) === pristine104, 'status=' + r.status + '\n' + r.stdout + r.stderr);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 
