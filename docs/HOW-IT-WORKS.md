@@ -693,10 +693,17 @@ Two things fall out of that table that an earlier release could not state. The f
 equal in size, so "same length" is not even a thing to compare across builds anymore. And because the
 `zh-CN` module is an identity map (all 2,440 pairs have key == value), its 2,440 entries are the count of
 *source strings* — which makes the English catalog's 2,379 measurable against it: **97.5% of the source
-strings have an English entry**, 61 do not, and none is English-only. All 61 are promotional or
-placeholder-bearing copy — `"{name}的位置未知…"`, `"自动化全新上线，"` — which is the same class of text that
-stays Chinese in the running app, so the residual is now explained by the data rather than only by
-observation.
+strings have an English entry**, 61 do not, and none is English-only. The English values themselves were
+counted too, because "has an entry" is not "is English": 2,371 of the 2,379 contain Latin letters — 22 of
+those also contain Chinese characters —, 6 are Chinese-only, 2 carry no letters at all, 13 are identical to
+their key, and none is empty. Those 61 were then enumerated rather
+than characterised from the window: 37 interpolate a value (`“{{name}}”的位置未知，暂不可添加至对话`,
+`确认将「{{task}}」迁入「{{target}}」吗？`), 43 wrap a name in `「…」` (`「应用开发」`), 15 wrap it in `“…”`
+(`“我的时刻”`), and exactly one of the 61 has none of the three — `请点击右上角...，选择默认浏览器打开`. Read
+together they are the confirmation dialogs of the project and task movers, the steps of the WeCom and 如流
+bot-onboarding wizard, the `“自动化”全新上线！` announcement and one 575-character user-profile prompt
+template. That is the same class of copy the 1.0.104 report named, now established from the catalog itself
+instead of from what happened to be visible on screen.
 
 A third copy of the locale→catalog map, with its own `"zh-CN"` entry, also exists in
 `frontend/static/js/async/8192.583105a5.js` (in-file 2 905 338, archive 110 549 650). It is a lazily-loaded
@@ -793,7 +800,7 @@ name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].
 | 1.0.102 | 652 | `11f5821d10ea…` | literal search, applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.103 | 676 | `5804e304717b…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.104 | 678 | `aef0d438ef99…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
-| 1.0.105 | 704 | `2425a0f28d3e…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup; the launch check is reported separately below |
+| 1.0.105 | 704 | `2425a0f28d3e…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 
 An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
@@ -957,14 +964,16 @@ unchanged and only the chunk name had moved.
   and no locale lookup in this build. Whether a given banner is served by the backend or hardcoded in the
   archive cannot be told without that banner's actual string, and that check was not done for this release.
 * Launching the app and confirming the interface renders in English — done for 1.0.100 at the time of
-  the original patch, for 1.0.102 on 12.12.2026, for 1.0.103 and for 1.0.104 on 23.12.2026: the report each
-  time was that the interface is English enough to work in. For 1.0.100–1.0.103 that meant only individual
-  native-menu items still Chinese, where the icon carries the meaning; for 1.0.104 it meant the promotional
-  banners. That menu residual is the documented cost of not repacking
-  `build-ts-electron/ui/menu.js`.
-* **1.0.105 launch check: open.** The archive-side checks above are all green and the patch is applied on
-  this machine, but the patched build has not been started at the time of writing, so this release does not
-  claim a visual confirmation. What can be said from the archive instead: the English module covers 2 379 of
-  the 2 440 source strings (97.5%), and the 61 it lacks are promotional and placeholder-bearing copy — the
-  same class the 1.0.104 report names. If the observed residual matches that, the patch did what it claims;
-  if something structural is Chinese, that is a new build's problem and gets its own release.
+  the original patch, for 1.0.102 on 12.12.2026, for 1.0.103 and 1.0.104 on 23.12.2026 and for 1.0.105 on
+  26.12.2026: the report each time was that the interface is English enough to work in. For 1.0.100–1.0.103
+  that meant only individual native-menu items still Chinese, where the icon carries the meaning; for 1.0.104
+  it meant the promotional banners; for 1.0.105 the report names no residual at all, which is why the menu,
+  tray and 61-string figures above are stated as measurements and not as observations. That menu residual is
+  the documented cost of not repacking `build-ts-electron/ui/menu.js`.
+* **1.0.105 launch check: closed.** The patched 1.0.105 build was started on 26.12.2026 and the report is
+  that the translation works. Unlike the 1.0.103 and 1.0.104 reports this one does not name a residual, so
+  what is still Chinese in this build is stated here by measurement rather than by observation: the native
+  menu and the tray carry 31 and 13 `label:` literals with no locale lookup anywhere in either file, and the
+  61 source strings counted under **The catalogs were rebuilt** have no English entry — confirmation dialogs
+  with substitutions, the bot-onboarding wizard, one announcement and one long prompt template. Whether any of
+  those is actually on screen in this build was not checked, and no claim about it is made.

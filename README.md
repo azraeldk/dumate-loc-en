@@ -52,10 +52,14 @@ bit identical, so nothing else in the archive has to be re-addressed. A complete
 already shipped in the bundle, and 1.0.105 only moved it: where 1.0.103 and 1.0.104 chained the five
 dictionaries as one object per locale keyed by the locale code (`"en-US": {…}`), 1.0.105 keeps them as
 five separate webpack modules inside `frontend/static/js/3597.860acdcd.js`, each a plain object keyed by
-the Chinese source string. The English module is 420,105 bytes and 2,379 entries, 2,349 of them
-Latin-script; the `zh-CN` source module has 2,440 entries, so 61 source strings — promotional copy and
-prompt templates — have no English entry and are what still reads Chinese in an otherwise English
-window. No translation is invented here.
+the Chinese source string. The English module is 420,105 bytes and 2,379 entries: 2,371 values contain
+Latin letters — 22 of those still carry Chinese characters as well —, 6 are Chinese-only, 2 have no letters
+at all, 13 are identical to their key and none is empty. The `zh-CN` source module has 2,440 entries, so 61
+source strings have no English entry — 60
+of the 61 either interpolate a value (`{{name}}`, `{{task}}`) or name something in CJK quotes (`「…」`,
+`“…”`), and they are the confirmation dialogs of the project and task movers, the bot-onboarding wizard
+steps and one 575-character prompt template; the single plain sentence is an onboarding instruction. Those
+61 are what still reads Chinese in an otherwise English window. No translation is invented here.
 
 ### Requirements
 
@@ -195,8 +199,10 @@ native menu, which are identified by their icons, and 1.0.103 was reported as co
 interface than the two builds before it. On 1.0.104 the report was that more than 70% of the interface is
 English and the only Chinese left is in the promotional banners — copy that never goes through the
 translation catalogs, so the patch has nothing to rewrite there — and the translation was accepted as good
-enough to work with. The 1.0.105 launch check is still ahead of this release; what was measured here is
-that the same five constructs resolve in the same kinds of file, at new names and new offsets.
+enough to work with. Confirmed on 1.0.105 as well: the patched build was started on 26.12.2026 and the
+translation works. That report names no residual, so what is still Chinese in this build is stated here by
+measurement rather than by observation — 31 `label:` literals in `ui/menu.js` and 13 in `ui/tray.js`, with no
+locale lookup in either file, plus the 61 source strings out of 2 440 that have no English entry.
 
 ### Limitations and risks
 
@@ -333,9 +339,13 @@ Qwen Code.
 1.0.105 он только переехал: если в 1.0.103 и 1.0.104 пять словарей были объектами с ключом по коду
 локали (`"en-US": {…}`), то в 1.0.105 это пять отдельных модулей webpack внутри
 `frontend/static/js/3597.860acdcd.js`, где ключом служит китайская исходная строка. Английский модуль
-занимает 420 105 байт и содержит 2 379 пар, из них 2 349 с латинскими буквами; в исходном словаре
-`zh-CN` 2 440 ключей, то есть у 61 исходной строки — это рекламные тексты и шаблоны промптов —
-английского значения нет. Ничего машинно-догенерированного сюда не добавляется.
+занимает 420 105 байт и содержит 2 379 пар: в 2 371 значении есть латинские буквы — у 22 из них они стоят
+рядом с иероглифами, — 6 значений состоят только из иероглифов, 2 — вообще без букв, 13 совпадают с ключом,
+пустых нет. В исходном словаре `zh-CN` 2 440 ключей, то есть у 61 исходной строки английского значения
+нет. 60 из этих 61 либо подставляют значение (`{{name}}`, `{{task}}`),
+либо называют что-то в китайских кавычках (`「…»`, `“…”`): это диалоги подтверждения у переноса задач и
+проектов, шаги подключения бота и один шаблон промпта на 575 символов; одна строка — обычная инструкция из
+того же подключения бота. Ничего машинно-догенерированного сюда не добавляется.
 
 ### Требования
 
@@ -468,7 +478,7 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 * Фрейм песочницы A2UI: в `frontend/a2ui-sandbox/a2uiSandboxFrame.html` лежит третий
   `<html lang="zh">`, который намеренно не является целью патча — оба места с атрибутом `lang`
   заданы именами файлов, поэтому тег в чужом документе не меняется и не учитывается.
-* Китайские литералы в интерфейсе, которые обращуются мимо словаря переводов.
+* Китайские литералы в интерфейсе, которые проходят мимо словаря переводов.
 * Всё, что генерирует модель: ответы, планы агента, описания инструментов, ошибки с сервера.
 
 Проверено на 1.0.102, 1.0.103 и 1.0.104 после запуска пропатченной сборки: интерфейс английский, а
@@ -476,8 +486,10 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 меню, которые узнаются по пиктограммам, причём про 1.0.103 отзыв был такой: закрыто больше интерфейса, чем
 в двух предыдущих сборках. На 1.0.104 отзыв был такой: переведено больше 70% интерфейса, и китайским
 остался только рекламный баннер — текст, который не проходит через словари переводов, поэтому патчу там
-нечего менять; перевод принят, работать можно. Проверка запуском 1.0.105 ещё впереди: здесь измерено
-то, что те же пять конструкций встали в новые имена и на новые смещения, не изменившись по форме.
+нечего менять; перевод принят, работать можно. Проверено и на 1.0.105: пропатченная сборка запущена
+26.12.2026, перевод работает. В этом отзыве остаток не назван, поэтому то, что осталось китайским, здесь
+описано замером, а не наблюдением: 31 литерал `label:` в `ui/menu.js` и 13 в `ui/tray.js`, и в обоих файлах
+ни одного обращения к локали; плюс 61 исходная строка из 2 440 без английского перевода.
 
 ### Ограничения и риски
 

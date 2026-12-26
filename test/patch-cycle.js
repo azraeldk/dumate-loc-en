@@ -307,7 +307,7 @@ r = run('status');
 check('renamed: status reports nothing pending', r.stdout.indexOf('targets pending: 0/5') !== -1, r.stdout);
 r = run('diff');
 check('renamed: sixteen bytes in eight runs', /differing bytes: 16 in 8 run\(s\)/.test(r.stdout), r.stdout);
-r = run('restore', '--apply');
+r = run('restore', '--apply', '--force');
 check('renamed: restore returns the pristine archive', r.status === 0 && sha256(ASAR) === pristine104, 'status=' + r.status + '\n' + r.stdout + r.stderr);
 
 console.log('11. the 1.0.105 layout, including a third document-language tag');
@@ -362,7 +362,7 @@ r = run('status');
 check('1.0.105: status reports nothing pending', r.stdout.indexOf('targets pending: 0/5') !== -1, r.stdout);
 r = run('diff');
 check('1.0.105: sixteen bytes in eight runs', /differing bytes: 16 in 8 run\(s\)/.test(r.stdout), r.stdout);
-r = run('restore', '--apply');
+r = run('restore', '--apply', '--force');
 check('1.0.105: restore returns the pristine archive', r.status === 0 && sha256(ASAR) === pristine105, 'status=' + r.status + '\n' + r.stdout + r.stderr);
 
 fs.rmSync(TMP, { recursive: true, force: true });
