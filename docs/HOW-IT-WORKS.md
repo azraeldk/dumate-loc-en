@@ -105,7 +105,9 @@ bundles with different variable names — one match per bundle, not a duplicate 
 All five locale dictionaries ship inside the main i18n chunk itself (`8188.87e3b74d.js` in 1.0.100,
 `2932.35b7e50c.js` in 1.0.101, `2924.b15a9d12.js` in 1.0.102, `3120.27260411.js` in 1.0.103 — the same
 chunk that carries the `getLanguage` literal, in every one of those builds), as object literals at these
-offsets (measured by brace matching; the 1.0.103 dictionary table is in its own section below):
+offsets (measured by brace matching; the 1.0.103 dictionary table is in its own section below). That
+arrangement survives 1.0.104 and is replaced in 1.0.105, where the five catalogs become five webpack modules
+imported separately — the section on that build has the measured layout.
 
 **1.0.100**
 
@@ -588,6 +590,189 @@ characters across five chunks, each one identified by reading the code around it
 acy:"а"` sits between `Acirc` and `AElig`), and one worksheet-name branch of a spreadsheet parser
 (`async/3656.2e91d434.js`, 5: `case"Worksheets":case"工作表":case"Листы":case"أوراق العمل"`).
 
+## What the 1.0.105 update changed
+
+Fifth update, fifth replaced archive, fifth time `detect` reported `backup : none`. This is the largest
+structural change since the investigation started — the archive grew 6,765,830 bytes, almost twice the
+previous biggest jump — and it is still the second build in a row that needs no change to `TARGETS`. What
+moved is everything *around* the five sites.
+
+| | 1.0.104 | 1.0.105 |
+|---|---|---|
+| install dir | `C:\Program Files\DuMate` | unchanged |
+| `app.asar` | 116,787,550 B | 123,553,380 B |
+| header block / `dataOffset` | 1,385,504 / 1,385,512 | 1,393,196 / 1,393,204 |
+| files | 5,347 | 5,375 |
+| sha256, untouched | `e9097be10e7d67da…` | `69d25cc757c9de28bacc2ed4b72db91b447950e8750c8d302bc6535b0de9ac3a` |
+| Electron fuses | `101100011`, integrity off | unchanged |
+| catalog chunk | `frontend/static/js/1084.b8a481c9.js` | `frontend/static/js/3597.860acdcd.js` |
+| fallback constant, index bundle | `a="zh-CN"` | `a="zh-CN"` (unchanged) |
+| fallback constant, mcp-app bundle | `o="zh-CN"` | `o="zh-CN"` (unchanged) |
+| catalogs | five locale-keyed objects in one chunk | five webpack modules, source-keyed |
+
+### The five sites in 1.0.105
+
+Same style as the tables above (`dataOffset` 1,393,204 plus the file's offset in the index):
+
+| Site | 1.0.104 | 1.0.105 |
+|---|---|---|
+| `getLanguage:async()=>"zh-CN"` | `1084.b8a481c9.js` @ 86 670 888 (in-file 862 649) | `3597.860acdcd.js` @ 94 135 592 (in-file 918 627) |
+| i18next fallback, main window | `index.83fb5e0a.js` @ 109 858 153 (in-file 556 430) | `index.616e9cfe.js` @ 116 341 046 (in-file 627 723) |
+| i18next fallback, MCP windows | `mcp-app.5d711fda.js` @ 112 334 875 (in-file 131 510) | `mcp-app.b2072c70.js` @ 119 057 161 (in-file 135 588) |
+| `frontend/index.html` | @ 31 753 823 (in-file 16) | @ 31 981 466 (in-file 16) |
+| `frontend/mcp-app.html` | @ 31 755 983 (in-file 346) | @ 31 983 626 (in-file 346) |
+
+Three chunk names changed, the letters `a` and `o` did not, and the two HTML in-file offsets are now
+identical in four builds running. `status` reported `targets pending: 5/5` before the write; nothing was
+`missing`, nothing tried to borrow another target's byte.
+
+This is the verbatim plan, run with no override because the build was on the list by then:
+
+```
+verified build : qianfan-desktop-app 1.0.105 (build 704, h5 2425a0f28d3e)
+installed build: MATCHES a verified build
+
+Plan (5 substitutions, all size-preserving):
+  platform-language  frontend/static/js/3597.860acdcd.js @918627  -> archive offset 94135592  matched "getLanguage:async()=>\"zh-CN\""
+  i18n-default-main  frontend/static/js/index.616e9cfe.js @627723  -> archive offset 116341046  matched "ko-KR\"],a=\"zh-CN\""
+  i18n-default-mcpapp  frontend/static/js/mcp-app.b2072c70.js @135588  -> archive offset 119057161  matched "ko-KR\"],o=\"zh-CN\""
+  html-lang-index  frontend/index.html @16  -> archive offset 31981466  matched "<html lang=\"zh\">"
+  html-lang-mcpapp  frontend/mcp-app.html @346  -> archive offset 31983626  matched "<html lang=\"zh\">"
+```
+
+### The catalogs were rebuilt, and the patch did not notice
+
+Up to 1.0.104 the five translation tables were one construct: five object literals sitting side by side
+inside the catalog chunk, each keyed by *locale code* (`en-US: {…}, ja-JP: {…}, …`) and merged into i18next
+with `addResourceBundle(t,"translation",e[t],!0,!0)`. In 1.0.105 that shape is gone. Searching the new
+archive for `en-US:{` — the string that located them in every earlier build — returns nothing useful, and
+so does `zh-CN:{`.
+
+Re-deriving them took a census rather than a grep. The new catalog chunk (`3597.860acdcd.js`, 3 473 691 bytes)
+defines 287 modules of the form `NNNN(e,t,i){`. Exactly five of them hold an object literal with more than
+fifty string-to-string pairs, and in each of those five between 2 376 and 2 437 of the keys — 99.9% of them —
+are Chinese. Nothing else in the chunk looks like a translation table, and the two bundles that import these
+named them:
+
+```
+index.616e9cfe.js   var s=i(73859),r=i(13254),n=i(62448),a=i(34474),o=i(77893),l=i(68265),d=i(65451);
+                    let c={"zh-CN":l.A,"zh-TW":d.A,"en-US":n.A,"ja-JP":a.A,"ko-KR":o.A}, …
+```
+
+Each dictionary is now a webpack module of its own, exported as `.A`, **keyed by the Chinese source string**
+(i18next's standard shape when the source language is Chinese), and a plain object maps locale code → module.
+All five are still fully static inside the archive — which was worth re-checking rather than assuming,
+because a catalog fetched at startup would mean this patch flips the locale while the English strings stay
+on a server. The one import next to the catalog map that could have been such a loader is not: the module
+list that pulls in `A=i(73859)` (the i18n core) and `w=i(65443)` (the locale→catalog map) also has
+`h=i(31947)`, and that module, at `index.616e9cfe.js` in-file 2 406 189, is
+
+```
+31947(e,t,i){"use strict";i.d(t,{IO:()=>d,RX:()=>a});var s=i(86326);
+              let r=!1,n=new Set;
+              function a(e){r!==e&&(r=e,n.forEach(e=>e()))}          // RX: set a flag
+              function o(e){return n.add(e),()=>{n.delete(e)}}       // subscribe
+              function l(){return r}                                 // get
+              function d(){return(0,s.useSyncExternalStore)(o,l,()=>!1)}  // IO: React hook
+}
+```
+
+— a boolean store with subscribers, defaulting to `false`, not a catalog fetch. No `frontend/` record
+contains a path with `locale`, `lang`, `i18n`, `translation`, `language` or `strings` in it either.
+Measured in 1.0.105:
+
+| Module | Locale | Offset in `3597.860acdcd.js` | Body | Entries | sha1 |
+|---|---|---|---|---|---|
+| `62448` | en | 1 022 518 | 420,105 B | 2,379 | `8b49ab77f5349010…` |
+| `34474` | ja | 1 442 663 | 508,158 B | 2,440 | `0c83456cedbeb661…` |
+| `77893` | ko | 1 950 861 | 468,926 B | 2,408 | `58bfb614806903f2…` |
+| `65451` | zh-TW | 2 419 827 | 389,736 B | 2,440 | `64be9f0a1e41699c…` |
+| `68265` | zh-CN | 2 809 603 | 387,101 B | 2,440 | `282712b688d30407…` |
+
+Two things fall out of that table that an earlier release could not state. The five bodies are no longer
+equal in size, so "same length" is not even a thing to compare across builds anymore. And because the
+`zh-CN` module is an identity map (all 2,440 pairs have key == value), its 2,440 entries are the count of
+*source strings* — which makes the English catalog's 2,379 measurable against it: **97.5% of the source
+strings have an English entry**, 61 do not, and none is English-only. All 61 are promotional or
+placeholder-bearing copy — `"{name}的位置未知…"`, `"自动化全新上线，"` — which is the same class of text that
+stays Chinese in the running app, so the residual is now explained by the data rather than only by
+observation.
+
+A third copy of the locale→catalog map, with its own `"zh-CN"` entry, also exists in
+`frontend/static/js/async/8192.583105a5.js` (in-file 2 905 338, archive 110 549 650). It is a lazily-loaded
+chunk that reads `b=r(3865),w=r(26940); let j={"zh-CN":b.A,…}; function k(e){return (0,v.D4)(e)?j[e]:j[v.Nm]}`
+and selects through a locale *helper*, not through the patched fallback constant, so it is not a sixth site:
+patching the literal there would change which catalog an already-resolved locale maps to, which is a
+different question than which locale is chosen.
+
+### The chain, and the vendor's own comment about it
+
+1.0.105 is the first build where the whole locale decision is readable as one function, in `index.616e9cfe.js`
+(in-file 1 449 888, read back from the patched archive, which is why `getLanguage` shows `en-US`):
+
+```
+3597.860acdcd.js   let k={platform:"desktop",env:(0,M.u)(),getLanguage:async()=>"en-US",
+                    setLanguage:async e=>{if(!window.electronAPI.setLocale)throw Error("Electron setLocale API is unavailable");
+                                           await window.electronAPI.setLocale(v[e])}, …
+index.616e9cfe.js  let c={"zh-CN":l.A,"zh-TW":d.A,"en-US":n.A,"ja-JP":a.A,"ko-KR":o.A},
+                    u={zh:"zh-CN","zh-cn":"zh-CN","zh-hans":"zh-CN","zh-tw":"zh-TW",…,en:"en-US","en-us":"en-US","en-gb":"en-US",…};
+                   async function h(){if(!r.platform.getLanguage)return console.warn("[i18n] platform.getLanguage is unavailable; using fallback language"),s.Nm;
+                     try{var e;return e=await r.platform.getLanguage(),
+                          u["string"==typeof e?e.trim().replaceAll("_","-").toLowerCase():""]??s.Nm}catch(e){…return s.Nm}}
+                   async function p(){let e=await h();return await (0,s.LE)(c,e),e}
+                   async function m(e){if(!r.platform.setLanguage)throw Error(s.uH.t("当前版本暂不支持切换语言"));
+                     await r.platform.setLanguage(e),await (0,s.v2)(e)}
+```
+
+`h()` asks the platform object — site 1 — normalises the answer through `u` (`"en-US"` → `"en-us"` →
+`"en-US"`), and falls back to `s.Nm` from module 73859 if the getter is missing or throws; `p()` merges the
+catalog that `c` maps that locale to. So the getter really is the source of truth for the renderer, which is
+why one four-byte write there is enough, and why the fallbacks patched at sites 2 and 3 (the `a`/`o`
+constants used for `i18next.init` and `document.documentElement.lang`) only have to agree with it.
+
+The interesting part is `m(e)`: 1.0.105 *does* have a language-switch call — renderer →
+`platform.setLanguage` → IPC `set-locale` → `window.electronAPI.setLocale`. It goes nowhere, and both ends
+say so in comments:
+
+* `build-ts-electron/bridge/ipc/locale/contract.js`: *"`SUPPORTED_LOCALES` — the language set the locale IPC
+  accepts; the interface currently returns `zh-CN` fixed, persistence to be added later."*
+* `build-ts-electron/bridge/ipc/locale/handlers.js`: the get-locale handler *"returns the fixed default
+  language at this stage, to be replaced when a locale store is added"*, and the set-locale handler *"only
+  validates the target language at this stage, without persisting it or triggering other side effects"*.
+* `build-ts-electron/bridge/preload/electron-api.js` exposes `setLocale` with the note *"`setLocale` →
+  `platform.setLanguage` (`getLanguage` is currently hardcoded on the h5 side, `getLocale` is not needed)"* —
+  the vendor's own comment naming this patch's root cause.
+
+So an in-app switch would validate, drop the value, and re-read the hardcoded constant on the next launch;
+the renderer even carries the string `"当前版本暂不支持切换语言"` — "this version does not support switching
+language". The conclusion from 1.0.100 stands unchanged in 1.0.105, now with the developer's note to confirm
+it: there is no language setting to use, only a constant to rewrite.
+
+### What was re-measured instead of assumed
+
+* **The letters.** 1.0.105 kept `a` in the index bundle and `o` in the MCP bundle, as 1.0.103 and 1.0.104
+  did. The pattern targets are what let this build be admitted with one table row; had the letters been
+  pinned since 1.0.102, every release after it would have been a hunt.
+* **The third `<html lang="zh">`.** 1.0.104's document tags were counted without locating them. In 1.0.105
+  there are three, and only two are named by a target: `frontend/index.html` @ 16 and
+  `frontend/mcp-app.html` @ 346 are patched, `frontend/a2ui-sandbox/a2uiSandboxFrame.html` @ 16 (archive
+  29 275 678) is left alone on purpose — the ownership rule refuses a second match per target, and the
+  frame is a sandbox document whose language attribute carries no visible consequence.
+* **The locale contract.** `build-ts-electron/bridge/ipc/locale/contract.js` (483 B) still reads
+  `SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']` and `handlers.js` (1,265 B) still returns
+  `DEFAULT_LOCALE = 'zh-CN'`; `ui/menu.js` is 4,658 B with 31 `label:` literals and no occurrence of
+  `locale`, and `ui/tray.js` — measured here for the first time — is 6,737 B with 13 `label:` literals and
+  no `locale` either. That is why the native menu and the tray stay Chinese after the patch.
+* **Russian.** 642 `frontend/` records, 94 273 686 bytes of payload, 154 of them text files totalling
+  37 518 401 bytes: still zero `"ru"`, `'ru'`, `` `ru` ``, `ru-RU`, `lang="ru"`, `"ru":`. The 800 loose
+  `"ru` hits across 19 text files are vendor data (`"rust"`, `"ruby"`, `"ruler"`, `"rupture"`, `"ru_RU"`
+  inside a moment.js locale list). Cyrillic is down to 2 876 characters in three chunks, all third-party:
+  two `windows1251:{type:"_sbcs",chars:"…"}` code-page tables (`2313.1565e1c7.js` and `8564.63362564.js`,
+  1 371 each) and one packed `new Uint16Array('…')` of code points inside an HTML-entity table
+  (`8579.400491c0.js`, 134). The `a12n` chunk, the `HTML_ENTITIES` name table and the spreadsheet
+  worksheet-name branch that carried Cyrillic in 1.0.104 are not in this archive at all — a reminder that
+  the census has to be re-run rather than re-cited.
+
 ## Version gate
 
 Unique-literal matching is a good guard, but it is not enough on its own: a future build could rename
@@ -608,6 +793,7 @@ name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].
 | 1.0.102 | 652 | `11f5821d10ea…` | literal search, applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.103 | 676 | `5804e304717b…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.104 | 678 | `aef0d438ef99…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
+| 1.0.105 | 704 | `2425a0f28d3e…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup; the launch check is reported separately below |
 
 An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
@@ -621,7 +807,10 @@ the pattern targets and the ownership guard described above: the gate says *"thi
 and the site scan has to be able to say *"this build is not what it claims"* just as firmly. Admitting
 1.0.104, by contrast, was one entry in `VERIFIED_BUILDS` — the re-derivation is still required (the sites
 were located again from scratch before the build was accepted), but the tooling no longer had to change to
-survive it.
+survive it. 1.0.105 is the stronger version of that result: the translation layer underneath the sites was
+rewritten, six and three-quarter megabytes of archive moved, every JS chunk hash changed, and the five
+targets still resolved on the first pass, in their own bundles, with nothing borrowed — so this release,
+too, is one row in the table and one row in the test suite.
 
 ## What was deliberately left alone
 
@@ -630,8 +819,17 @@ survive it.
 * `build-ts-electron/ui/menu.js` — the native menu. Its labels are Chinese literals in main-process
   code with no translation layer. Replacing them with English requires *different* lengths, which
   breaks the size-preserving property and needs a real repack with recalculated offsets and hashes.
-  Doable, but a different and much more invasive change; the same applies to `ui/tray.js`, the
+  Doable, but a different and much more invasive change; the same applies to `ui/tray.js` (measured in
+  1.0.105: 6,737 B, 13 `label:` literals, no `locale` lookup), the
   floating ball and `<title>` in the HTML files.
+* The third `<html lang="zh">` in 1.0.105, in `frontend/a2ui-sandbox/a2uiSandboxFrame.html` at in-file 16
+  (archive 29 275 678). No target names that file, so it is neither searched nor written; a sandbox frame
+  whose document language disagrees with the app language has no visible consequence, and adding it as a
+  sixth target would make every future build a six-site problem.
+* The duplicate locale map in `frontend/static/js/async/8192.583105a5.js` (in-file 2 905 338), which picks
+  a catalog module for an already-resolved locale rather than deciding which locale is in force.
+* The Russian locale. `SUPPORTED_LOCALES` does not contain it, no catalog contains a `ru` key, and no `ru`
+  string exists in the 1.0.105 payload.
 * The `.pak` locale files — they were never the cause.
 
 ## Reproducing this on another build
@@ -715,6 +913,21 @@ unchanged and only the chunk name had moved.
   literal has inside it — 22 bytes for `getLanguage:async()=>`, 11 for `ko-KR"],a=`, 12 for
   `<html lang=` — and nowhere else; `status` afterwards reports `targets pending: 0/5` with every site
   `patched … [en]`.
+* **1.0.105 applied on the same machine** (elevated, fifth time): the untouched archive hashed
+  `69d25cc757c9de28bacc2ed4b72db91b447950e8750c8d302bc6535b0de9ac3a` and the copy written to
+  `app.asar.bak-orig` hashes identically; after the patch the live file is
+  `2b2965e78053b7f1789316af3c5c69112f80084cb313931f5acdd76862a5691f`. Size still 123 553 380 bytes, header
+  byte-identical to that backup, `diff` again 16 bytes in 8 runs: single runs in the two HTML files at
+  31 981 478 and 31 983 638, and two per JS site at 94 135 614-94 135 617, 116 341 057-116 341 060 and
+  119 057 172-119 057 175 — again at 22 / 11 / 12 bytes from the planned match, and nowhere else.
+  `status` afterwards reports `targets pending: 0/5` with all five sites `patched … [en]`, and the untouched
+  third `<html lang="zh">` in `a2uiSandboxFrame.html` is still there, unread by any target.
+* `npm test` after the 1.0.105 changes: **133 checks passing** (112 before). Six are the gate accepting the
+  new build; the rest are an eleventh group that rebuilds the 1.0.105 layout — the getter in
+  `3597.*.js` rather than `1084.*.js`, the fallbacks in the renamed `index.*.js` / `mcp-app.*.js` bundles,
+  and a **third** `<html lang="zh">` in a file no target names — and asserts five substitutions rather than
+  six, then runs plan → apply → status → diff → restore over it. The document-language tag in that unnamed
+  file is checked to stay `zh` after the patch, which is the ownership rule asserted from the other side.
 * **What the previous version of the tool said about 1.0.103**: running the 1.2.0 `dumate-loc.js`
   (`git show HEAD:dumate-loc.js`) against that same untouched backup returns the block quoted above —
   `i18n-default-mcpapp  missing  -`, `targets pending: 4/5`. In that version `patch` skipped a `missing`
@@ -749,3 +962,9 @@ unchanged and only the chunk name had moved.
   native-menu items still Chinese, where the icon carries the meaning; for 1.0.104 it meant the promotional
   banners. That menu residual is the documented cost of not repacking
   `build-ts-electron/ui/menu.js`.
+* **1.0.105 launch check: open.** The archive-side checks above are all green and the patch is applied on
+  this machine, but the patched build has not been started at the time of writing, so this release does not
+  claim a visual confirmation. What can be said from the archive instead: the English module covers 2 379 of
+  the 2 440 source strings (97.5%), and the 61 it lacks are promotional and placeholder-bearing copy — the
+  same class the 1.0.104 report names. If the observed residual matches that, the patch did what it claims;
+  if something structural is Chinese, that is a new build's problem and gets its own release.

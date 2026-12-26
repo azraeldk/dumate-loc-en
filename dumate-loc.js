@@ -23,7 +23,7 @@ const { execSync } = require('child_process');
 // A target is either a literal pair (`zh`/`en`) or a pattern (`zhRe`) with the
 // `swap` to perform inside each match. Patterns exist because the minifier
 // renames the one-letter variable holding the fallback language: the MCP bundle
-// called it `n` in 1.0.100-1.0.102 and `o` in 1.0.103 and 1.0.104, with the
+// called it `n` in 1.0.100-1.0.102 and `o` in 1.0.103 through 1.0.105, with the
 // construct otherwise unchanged. Pinning the letter would report such a build as
 // `missing`, so the name is matched as any identifier and written back as
 // found. `fileRe` scopes a pattern to its own bundle, because the same
@@ -104,6 +104,12 @@ const VERIFIED_BUILDS = [
     version: '1.0.104',
     buildVersion: '678',
     frontendCommit: 'aef0d438ef991c432fbd9858958049847a170392',
+  },
+  {
+    name: 'qianfan-desktop-app',
+    version: '1.0.105',
+    buildVersion: '704',
+    frontendCommit: '2425a0f28d3e3e3d58955517c25ac354643fbd68',
   },
 ];
 

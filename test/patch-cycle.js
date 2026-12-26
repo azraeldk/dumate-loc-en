@@ -14,7 +14,8 @@
 //     half-patched, including a target that can only borrow another target's
 //     location because its own bundle lost the construct
 //   * a build where every file name and byte offset moved, but the constructs did
-//     not, is patched without editing TARGETS
+//     not, is patched without editing TARGETS, and a document-language tag in a
+//     file no target names is left alone
 //   * an existing backup from another build is rolled to .bak-1 and replaced by
 //     a backup of the archive that is about to be modified
 //   * the substitutions are size-preserving and idempotent
@@ -34,6 +35,7 @@ const B101 = { version: '1.0.101', buildVersion: '613', commit: 'e94b5c988ab2fa3
 const B102 = { version: '1.0.102', buildVersion: '652', commit: '11f5821d10eab3fe9f549e4ef2dac68278dbba38' };
 const B103 = { version: '1.0.103', buildVersion: '676', commit: '5804e304717bc20c5229b92ad5cfa20b1425ed34' };
 const B104 = { version: '1.0.104', buildVersion: '678', commit: 'aef0d438ef991c432fbd9858958049847a170392' };
+const B105 = { version: '1.0.105', buildVersion: '704', commit: '2425a0f28d3e3e3d58955517c25ac354643fbd68' };
 const BOGUS = { version: '1.0.999', buildVersion: '900', commit: '0000000000000000000000000000000000000000' };
 
 // The five literals from TARGETS, embedded the way the real bundles embed them.
@@ -120,7 +122,7 @@ fs.mkdirSync(TMP, { recursive: true });
 
 console.log('1. every build on the verified list is accepted by the gate');
 let r;
-for (const id of [B100, B101, B102, B103, B104]) {
+for (const id of [B100, B101, B102, B103, B104, B105]) {
   reset(id);
   r = run('patch');
   check(id.version + ': dry run exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
@@ -307,6 +309,61 @@ r = run('diff');
 check('renamed: sixteen bytes in eight runs', /differing bytes: 16 in 8 run\(s\)/.test(r.stdout), r.stdout);
 r = run('restore', '--apply');
 check('renamed: restore returns the pristine archive', r.status === 0 && sha256(ASAR) === pristine104, 'status=' + r.status + '\n' + r.stdout + r.stderr);
+
+console.log('11. the 1.0.105 layout, including a third document-language tag');
+// DuMate 1.0.105 renamed every hashed chunk again and moved the platform getter into a
+// chunk number nobody had seen (1084.* in 1.0.104 -> 3597.* here), while the i18next
+// fallback letters stayed `a`/`o` as in 1.0.103 and 1.0.104. It also shipped a third
+// `<html lang="zh">` in the A2UI sandbox frame. That one is deliberately not a target:
+// the two html targets name their files, so a tag in another document must stay
+// untouched and must not be counted as a site.
+const V105 = {
+  'frontend/static/js/2932.35b7e50c.js': 'const gone={"zh-CN":"zh-CN","en-US":"en"};',
+  'frontend/static/js/index.45bc9b92.js': 'const gone=[];function t(e){return e}',
+  'frontend/static/js/mcp-app.f6f7c0fc.js': 'const gone=[];function t(e){return e}',
+  'frontend/a2ui-sandbox/a2uiSandboxFrame.html':
+    '<!doctype html>\n<html lang="zh"><head><meta charset="utf-8"></head><body><div id="sandbox"></div></body></html>\n',
+  'frontend/static/js/3597.860acdcd.js':
+    'let v={"zh-CN":"zh-CN","zh-TW":"zh-TW","en-US":"en","ja-JP":"ja","ko-KR":"ko"};' +
+    'let k={platform:"desktop",env:(0,M.u)(),getLanguage:async()=>"zh-CN",setLanguage:async e=>{await window.electronAPI.setLocale(v[e])}};',
+  'frontend/static/js/index.616e9cfe.js':
+    'let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],a="zh-CN",o=(0,s.Q_)();' +
+    'o.use(r.r9).init({lng:a,fallbackLng:a,resources:{[a]:{translation:{}}},keySeparator:!1,nsSeparator:!1});',
+  'frontend/static/js/mcp-app.b2072c70.js':
+    'let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],o="zh-CN",s=(0,r.Q_)();' +
+    's.use(a.r9).init({lng:o,fallbackLng:o});',
+};
+reset(B105, V105);
+const pristine105 = sha256(ASAR);
+r = run('patch');
+check('1.0.105: gate matches the build', r.stdout.indexOf('MATCHES a verified build') !== -1, r.stdout);
+check('1.0.105: five substitutions planned, not six', (r.stdout.match(/^ {2}\S+  frontend\//gm) || []).length === 5, r.stdout);
+check('1.0.105: getter found in the new chunk', r.stdout.indexOf('platform-language  frontend/static/js/3597.860acdcd.js') !== -1, r.stdout);
+check('1.0.105: fallbacks found in the renamed bundles',
+  r.stdout.indexOf('i18n-default-main  frontend/static/js/index.616e9cfe.js') !== -1 &&
+  r.stdout.indexOf('i18n-default-mcpapp  frontend/static/js/mcp-app.b2072c70.js') !== -1, r.stdout);
+check('1.0.105: the sandbox frame is not a site', r.stdout.indexOf('a2uiSandboxFrame') === -1, r.stdout);
+r = run('patch', '--apply', '--force');
+check('1.0.105: apply exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
+check('1.0.105: all five patched', (r.stdout.match(/  patched  /g) || []).length === 5, r.stdout);
+{
+  const buf = fs.readFileSync(ASAR);
+  const pristine = Buffer.from(buildArchive(B105, V105));
+  const headLen = 8 + pristine.readUInt32LE(4);
+  check('1.0.105: size preserved', buf.length === pristine.length);
+  check('1.0.105: header untouched', buf.slice(0, headLen).equals(pristine.slice(0, headLen)));
+  check('1.0.105: both fallbacks moved', buf.indexOf('"],a="en-US"') !== -1 && buf.indexOf('"],o="en-US"') !== -1);
+  check('1.0.105: the locale map next to the getter keeps its own literals',
+    buf.indexOf('let v={"zh-CN":"zh-CN","zh-TW":"zh-TW","en-US":"en","ja-JP":"ja","ko-KR":"ko"}') !== -1);
+  check('1.0.105: sandbox frame still declares zh',
+    buf.indexOf('<html lang="zh"><head><meta charset="utf-8"></head><body><div id="sandbox"') !== -1);
+}
+r = run('status');
+check('1.0.105: status reports nothing pending', r.stdout.indexOf('targets pending: 0/5') !== -1, r.stdout);
+r = run('diff');
+check('1.0.105: sixteen bytes in eight runs', /differing bytes: 16 in 8 run\(s\)/.test(r.stdout), r.stdout);
+r = run('restore', '--apply');
+check('1.0.105: restore returns the pristine archive', r.status === 0 && sha256(ASAR) === pristine105, 'status=' + r.status + '\n' + r.stdout + r.stderr);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 
