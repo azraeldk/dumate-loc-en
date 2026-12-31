@@ -63,16 +63,37 @@ Latin letters, 23 are still Chinese (`搜索任务`, `项目删除成功`, and t
 `日本語`, `한국어`, which are correct as they stand), 4 contain no letters at all, and 39 are identical to their
 key.
 
+Those 23 are the values with no Latin letter in them at all. Counting Han characters instead, **52 of the
+5,890 English values still contain Chinese**: 27 are the key verbatim (`专家插件`, `学习辅导`,
+`搜索专家插件`, `暂无专家插件`, `暂未创建过专家插件`, `旧文件库`, `联通性`, `请描述你的修改需求`, `搜索任务`,
+`项目删除成功`, `创建时间`, `仅任务归属人可删除`, `接入超时，请稍后重试`, three `Code 会话产物…` notes, and the four
+language names), and 25 are half-substituted mixes where an automated pass replaced some words and left the
+rest — `本地应用连接失败` → `本地appconnectionfailed`, `清空执行记录失败` → `清空Run记录failed`,
+`会员免费领取积分增量包!` → `membershipfree领取credits增量包!`, `此操作将删除 "{{appName}}" 的所有配置信息，不可撤销，确定删除？` →
+`此操作将Delete  "{{appName}}" 的所有配置信息 不可撤销 确定Delete ?`. Eighteen of the 52 belong to the assistant,
+plugin and task vocabulary. That is the shape of the regression the newer features feel like: the language
+switch does reach those screens and does find entries — the English the vendor ships for them is itself
+Chinese or half-English, and no size-preserving byte patch can lengthen a value.
+
 That corrects something stated in the 1.0.105 notes here, where the catalog was reported as 2,379 entries
 out of a 2,440-key source with 61 strings missing and the residual Chinese was attributed to those 61. The
 figure came from a scanner that walks quote-delimited pairs. Nine keys in each catalog are emitted unquoted
 by the minifier — `__self__`, `bibili`, `chart`, `English`, `local`, `screenshot`, `App`, `App_id`, `Edge` —
 because they are valid JavaScript identifiers, and the scanner desynchronised at the first one. The counts
 above are from the parsed object. The conclusion changes in kind, not in direction: what stays Chinese after
-the patch is not an absent dictionary entry but text that never reaches the dictionary — quoted literals
-inside feature bundles (996 of them containing Han characters across 26 frontend files outside the catalog
-chunk, 473 in `frontend/static/js/async/9949.b4e28480.js` alone, including promotional cards such as
-`title:"搭子 全新升级！"`) and the native menu and tray labels. No translation is invented here either way.
+the patch is text that never reaches a dictionary entry — the menu and tray labels, and literals whose exact
+text has no key. Measured in 1.0.106 over every text file under `frontend/`, with the five catalog literals
+themselves masked out: **1,224 occurrences in 19 files (876 distinct strings) have no entry in the English
+catalog** — 108 of those distinct strings are handed to `t()` with nothing to find, 768 never reach the
+translator at all. The same scan counts 4,574 Han-bearing literals outside the catalogs in 24 files, but
+3,350 of those occurrences are keys, so the dictionary does translate them.
+
+An earlier revision of this README gave that residue as "996 literals in 26 files, 473 in
+`frontend/static/js/async/9949.b4e28480.js`". That number answered a different question — it excluded the
+whole catalog chunk rather than the five literals, and counted every Han literal whether or not a key covers
+it — so it overstated the residue that stays Chinese while missing 107 literals inside the catalog chunk
+itself and 105 in `frontend/a2ui-sandbox/a2uiSandboxFrame.html`. Both figures are measurements of the same
+archive; the one above is the one to use. No translation is invented here either way.
 
 
 ### Requirements
@@ -210,11 +231,18 @@ This patch changes the **interface language only**. Expect these to remain Chine
   `build-ts-electron/ui/` — `auth-drag-guide.html` (10 908 B), `cua-banner.html` (10 608 B) and
   `screenshot-overlay/index.html` (8 293 B), each `<html lang="zh-CN">` at in-file 16 — are likewise
   untouched: they are separate small windows of the main process, not the patched renderer.
-* Any Chinese literal in the UI that bypasses the translation catalog. In 1.0.106 that is measurable:
-  996 quoted string literals containing Han characters live in 26 frontend files outside the catalog
-  chunk — 473 in `frontend/static/js/async/9949.b4e28480.js`, 155 in `4537.3eb81f1b.js`, 119 in the patched
-  `index.b826ca67.js` itself — and 23 English catalog values are still Chinese text themselves.
-* Everything the model generates: answers, agent plans, tool descriptions, error text from the server.
+* Chinese text that has no entry to translate it. In 1.0.106 that is measurable: **1,224 quoted literals in
+  19 frontend files (876 distinct strings) contain Han characters and are not keys of the English catalog**,
+  once the five catalog literals themselves are masked out — 365 in `frontend/static/js/async/9949.b4e28480.js`,
+  206 in the patched `index.b826ca67.js`, 146 in `7739.4430af94.js`, 107 in the catalog chunk
+  `4350.b4c5e2db.js` outside its dictionaries, 105 in `a2uiSandboxFrame.html`, 83 in `1787.8b81b4ff.js`.
+  Much of it is vendored component-library locale that *is* on screen — pagination and date-picker units
+  (`条/页`, `向前 5 页`, `向后 3 页`, `页码`, `请选择年份`, `YYYY年M月D日`) — much is console diagnostics
+  (`[Session] 置顶会话列表拉取失败 path=session/list?isPinned=true`), and some is promotional copy
+  (`title:"搭子 全新升级！"`). To that add the 52 English catalog values listed above that are themselves
+  Chinese or half-English.
+* Everything the model and the backend generate: answers, agent plans, tool descriptions, bot names and
+  descriptions, error text from the server. None of it exists in the archive, so no patch can touch it.
 
 Confirmed on 1.0.102, 1.0.103 and 1.0.104 after launching the patched build: the interface is English, and
 the Chinese that remains is exactly this list. On 1.0.102 and 1.0.103 it was individual entries of the
@@ -225,11 +253,20 @@ translation catalogs, so the patch has nothing to rewrite there — and the tran
 enough to work with. Confirmed on 1.0.105 as well: the patched build was started on 26.12.2026 and the
 translation works. That report names no residual, so what is still Chinese is stated here by measurement
 rather than by observation — 31 `label:` literals in `ui/menu.js` and 13 in `ui/tray.js`, with no occurrence
-of `locale` in either file, and the hardcoded literals listed above. **1.0.106 is patched and verified at the
-byte level but not yet relaunched**, so its visual check is outstanding; the archive was read back after the
-write and all five sites hold English (`getLanguage:async()=>"en-US"`, `ko-KR"],o="en-US"` in both bundles,
-`<html lang="en">` in both documents), 16 bytes differ from the untouched backup in 8 runs, and the header is
-bit-identical.
+of `locale` in either file, and the hardcoded literals listed above. **1.0.106 was relaunched on 31.12.2026
+and the translation is accepted**: the interface is English and good enough to work with. The report that the
+newer assistant and bot features look less translated than the rest was then tested rather than accepted as
+given, because the natural explanation — that this screen is loaded over the network and so was never in the
+patched file — is wrong for the interface itself. The third-party window loader in
+`build-ts-electron/bridge/ipc/partner/window.js` refuses to run in an installed build
+(`if (app.isPackaged || !canAccessPartner()) return false`), its remote-URL registry is a development mock
+pointing at `https://localhost:3000/haoweilai.html`, and no `build-ts-electron/config/*.json` in the archive
+registers a partner app; the assistant screens are assembled from strings that are physically in `app.asar`.
+What the patch genuinely cannot reach there is the other two kinds: the 52 catalog values the vendor ships as
+Chinese or half-English, and whatever the service returns as content. Before the relaunch the archive had
+already been read back after the write: all five sites hold English (`getLanguage:async()=>"en-US"`,
+`ko-KR"],o="en-US"` in both bundles, `<html lang="en">` in both documents), 16 bytes differ from the untouched
+backup in 8 runs, and the header is bit-identical.
 
 ### Limitations and risks
 
@@ -395,16 +432,37 @@ Qwen Code.
 содержат латинские буквы, 23 всё ещё китайские (`搜索任务`, `项目删除成功` и названия языков `繁體中文`,
 `简体中文`, `日本語`, `한국어`, которые такими и должны быть), 4 вообще без букв, 39 совпадают с ключом.
 
+Эти 23 — значения, в которых нет ни одной латинской буквы. Если считать иероглифы, то **китайскими остаются
+52 значения из 5 890**: 27 дословно равны ключу (`专家插件`, `学习辅导`, `搜索专家插件`, `暂无专家插件`,
+`暂未创建过专家插件`, `旧文件库`, `联通性`, `请描述你的修改需求`, `搜索任务`, `项目删除成功`, `创建时间`,
+`仅任务归属人可删除`, `接入超时，请稍后重试`, три строки про `Code 会话产物…` и четыре названия языков), а 25 —
+смеси, где автоматическая замена подставила часть слов и остальное оставила: `本地应用连接失败` →
+`本地appconnectionfailed`, `清空执行记录失败` → `清空Run记录failed`, `会员免费领取积分增量包!` →
+`membershipfree领取credits增量包!`, `此操作将删除 "{{appName}}" 的所有配置信息，不可撤销，确定删除？` →
+`此操作将Delete  "{{appName}}" 的所有配置信息 不可撤销 确定Delete ?`. Восемнадцать из 52 относятся к лексике
+ассистентов, плагинов и задач. Это и есть причина ощущение «перевод стал хуже» в новых функциях: переключатель
+до этих экранов доходит и перевод находит — но английский текст, который туда положил сам вендор, сам
+частично китайский, а размеросохраняющая побайтовая замена не умеет удлинять значение.
+
 Это уточняет то, что здесь же было сказано про сборку 1.0.105: там словарь назван состоящим из 2 379 пар при
 2 440 исходных ключах, 61 строка объявлена непереведённой, и именно на них списан остаточный китайский. Число
 дал обход пар в кавычках, а минификатор оставляет девять ключей без кавычек — `__self__`, `bibili`, `chart`,
 `English`, `local`, `screenshot`, `App`, `App_id`, `Edge`, — потому что это корректные идентификаторы
 JavaScript; обход сбивается на первом же таком ключе и останавливается. Числа выше получены разбором объекта.
 Объяснение меняется, вывод остаётся: китайским после патча оказывается не то, чего в словаре нет, а то, что в
-словарь не попадает, — строковые литералы внутри фичевых чанков (996 литералов с иероглифами в 26 файлах
-frontend вне чанка словарей, из них 473 в `frontend/static/js/async/9949.b4e28480.js`, включая рекламные
-карточки вида `title:"搭子 全新升级！"`) и нативные меню с треем. Ничего машинно-догенерированного сюда не
-добавляется.
+словарь не попадает, — нативные меню с треем и литералы, ровно текста которых в словаре нет. Измерено в
+1.0.106 по всем текстовым файлам под `frontend/`, где сами пять словарных литералов исключены: **1 224
+вхождения в 19 файлах (876 различных строк) не имеют ключа в английском словаре** — из них 108 различных
+строк всё же передаются в `t()`, но ничего не находят, а 768 до переводчика не доходят вовсе. Всего тот же
+обход находит 4 574 литерала с иероглифами вне словарей в 24 файлах, но 3 350 вхождений из них — ключи, и
+словарь их переводит.
+
+В более ранней версии этого README остаток был назван как «996 литералов в 26 файлах, из них 473 в
+`frontend/static/js/async/9949.b4e28480.js`». Это число отвечало на другой вопрос: целиком вычитался чанк
+словарей, а не пять литералов, и считались все литералы подряд — независимо от того, есть ли для строки
+перевод. Оно и завышало остаток, и недосчитывалось 107 литералов внутри самого чанка словарей и 105 в
+`frontend/a2ui-sandbox/a2uiSandboxFrame.html`. Оба числа — замеры одного архива; пользоваться надо верхним.
+Ничего машинно-догенерированного сюда не добавляется.
 
 ### Требования
 
@@ -543,11 +601,17 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
   затрагиваются три документа в `build-ts-electron/ui/` — `auth-drag-guide.html` (10 908 Б),
   `cua-banner.html` (10 608 Б) и `screenshot-overlay/index.html` (8 293 Б), у каждого
   `<html lang="zh-CN">` в смещении 16: это отдельные окна основного процесса, а не пропатченный рендерер.
-* Китайские литералы в интерфейсе, которые проходят мимо словаря переводов. В 1.0.106 это измеримо:
-  996 строковых литералов с иероглифами лежат в 26 файлах frontend вне чанка словарей — 473 в
-  `frontend/static/js/async/9949.b4e28480.js`, 155 в `4537.3eb81f1b.js`, 119 в самом пропатченном
-  `index.b826ca67.js`, — и ещё 23 значения английского словаря сами остаются китайскими.
-* Всё, что генерирует модель: ответы, планы агента, описания инструментов, ошибки с сервера.
+* Китайский текст, для которого в словаре нет записи. В 1.0.106 это измеримо: **1 224 литерала в 19 файлах
+  frontend (876 различных строк) содержат иероглифы и не являются ключами английского словаря**, если
+  вычесть сами пять словарных литералов, — 365 в `frontend/static/js/async/9949.b4e28480.js`, 206 в самом
+  пропатченном `index.b826ca67.js`, 146 в `7739.4430af94.js`, 107 в чанке словарей `4350.b4c5e2db.js` вне
+  самих словарей, 105 в `a2uiSandboxFrame.html`, 83 в `1787.8b81b4ff.js`. Значительная часть этого —
+  локализованные подписи вендорных компонентов, которые видны на экране: пагинация и выбор даты (`条/页`,
+  `向前 5 页`, `向后 3 页`, `页码`, `请选择年份`, `YYYY年M月D日`); заметная часть — сообщения в консоль
+  (`[Session] 置顶会话列表拉取失败 path=session/list?isPinned=true`); встречается и рекламный текст
+  (`title:"搭子 全新升级！"`). Плюс перечисленные выше 52 значения самого английского словаря.
+* Всё, что генерируют модель и бэкенд: ответы, планы агента, описания инструментов, имена и описания ботов,
+  ошибки с сервера. Ничего этого в архиве нет, поэтому патчем не затрагивается.
 
 Проверено на 1.0.102, 1.0.103 и 1.0.104 после запуска пропатченной сборки: интерфейс английский, а
 китайским остаётся ровно перечисленное выше. На 1.0.102 и 1.0.103 это были отдельные пункты системного
@@ -557,9 +621,17 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 нечего менять; перевод принят, работать можно. Проверено и на 1.0.105: пропатченная сборка запущена
 26.12.2026, перевод работает. В этом отзыве остаток не назван, поэтому то, что осталось китайским, здесь
 описано замером, а не наблюдением: 31 литерал `label:` в `ui/menu.js` и 13 в `ui/tray.js`, где нет ни одного
-обращения к локали, плюс перечисленные выше захардкоженные литералы. **Сборка 1.0.106 пропатчена и сверена
-побайтно, но ещё не перезапущена**, поэтому её визуальная проверка впереди: после записи архив прочитан
-заново, во всех пяти местах английский (`getLanguage:async()=>"en-US"`, `ko-KR"],o="en-US"` в обоих бандлах,
+обращения к локали, плюс перечисленные выше захардкоженные литералы. **Сборка 1.0.106 перезапущена
+31.12.2026, перевод принят**: интерфейс английский, работать можно. Отдельно проверено, а не принято на веру
+замечание, что новые функции ассистентов и ботов переведены хуже остальных: естественное объяснение — этот
+экран грузится по сети и в пропатченном файле его просто не было — для интерфейса не выполняется. Загрузчик
+сторонних окон в `build-ts-electron/bridge/ipc/partner/window.js` в установочной сборке отказывается работать
+(`if (app.isPackaged || !canAccessPartner()) return false`), его реестр удалённых адресов — это отладочная
+заглушка на `https://localhost:3000/haoweilai.html`, и ни один `build-ts-electron/config/*.json` в архиве
+сторонних приложений не регистрирует; экраны ассистентов собраны из строк, которые физически лежат в
+`app.asar`. Неподвластны патчу там остаются два других вида: 52 значения словаря, которые вендор сам выложил
+китайским или полуанглийским, и всё, что сервис отдаёт как содержимое. Ещё до перезапуска архив был прочитан
+заново после записи: во всех пяти местах английский (`getLanguage:async()=>"en-US"`, `ko-KR"],o="en-US"` в обоих бандлах,
 `<html lang="en">` в обоих документах), от нетронутой резервной копии отличаются 16 байт в 8 фрагментах, а
 заголовок совпадает побитно.
 

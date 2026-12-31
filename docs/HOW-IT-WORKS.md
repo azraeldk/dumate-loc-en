@@ -721,15 +721,56 @@ Chinese text (`搜索任务`, `项目删除成功`, and the language names `繁�
 correct as they stand), 4 contain no letters at all, 39 are identical to their key, none is empty. The
 `zh-CN` module is an identity map on 5,889 of its keys; the exception is `活动_assistant` → `活动`.
 
+Counting Han characters instead of Latin ones widens that table, and the difference matters for the newer
+features: **52 of the 5,890 English values still contain Chinese.** 27 of them are the key verbatim —
+`专家插件`, `暂无专家插件`, `暂未创建过专家插件`, `搜索专家插件`, `和 DuMate 对话，创建任意领域的专家插件`,
+`可从广场上安装专家插件`, `学习辅导`, `旧文件库`, `联通性`, `创建时间`, `搜索任务`, `项目删除成功`,
+`仅任务归属人可删除`, `接入超时，请稍后重试`, `请描述你的修改需求`, `开启后，搭子会记住你的重要信息，越用越懂你。记忆数据随时可清除`,
+`开启虚拟化配置后需重启应用生效，是否立即开启？`, `当前服务不支持 OAuth Token 兑换`, three `Code 会话产物…` notes,
+`搭`, and the four language names — while the other 25 are half-substituted mixtures, which is what an
+automated pass leaves behind:
+
+```
+本地应用连接失败            -> 本地appconnectionfailed
+清空执行记录失败            -> 清空Run记录failed
+会员免费领取积分增量包!      -> membershipfree领取credits增量包!
+积分活动状态获取失败          -> credits活动状态获取failed
+此操作将删除 "{{appName}}" 的  -> 此操作将Delete  "{{appName}}" 的
+  所有配置信息，不可撤销，      所有配置信息 不可撤销 确定Delete ?
+  确定删除？                  (punctuation dropped, 删除 -> Delete)
+网站缓存                    -> website缓存
+Team订阅计划                -> Teamsubscription计划
+```
+
+Eighteen of the 52 are assistant, plugin or task vocabulary. So when the newer assistant and bot screens look
+less translated than the rest of the interface, the language switch is not failing there — it resolves those
+keys and returns English text that the vendor had already written partly in Chinese. A size-preserving byte
+patch cannot repair that: shortening or lengthening a value moves every offset behind it.
+
 The 61 strings the bad count called untranslated were then enumerated, and all 61 *are* catalog keys with
 English values — including everything quoted there: `“我的时刻”`, the confirmation dialogs of the project and
 task movers, the steps of the WeCom and 如流 bot-onboarding wizard, the `“自动化”全新上线！` announcement, and
 the 575-character user-profile prompt template, which translates as
 `Compile a profile of me so I can move to another AI assistant…`. What stays Chinese after the patch is text
-that never reaches the catalog at all: measured in 1.0.106, 996 quoted string literals containing Han
-characters live in 26 frontend files outside the catalog chunk, 473 of them in
-`frontend/static/js/async/9949.b4e28480.js` — the same class of copy the 1.0.104 report described as
-promotional banners (`title:"搭子 全新升级！"`), plus the native menu and tray labels.
+that never reaches a catalog entry: the native menu and tray labels, and literals whose exact text has no key.
+Measured in 1.0.106 across every text file under `frontend/` with the five catalog literals masked out, that
+is **1,224 occurrences in 19 files, 876 distinct strings** — 108 distinct strings are passed to `t()` and find
+nothing, 768 never reach the translator. The same scan sees 4,574 Han-bearing literals outside the catalogs in
+24 files; 3,350 of those occurrences are keys, so the dictionary translates them and they are not residue.
+Largest contributors: `frontend/static/js/async/9949.b4e28480.js` (365), `index.b826ca67.js` (206),
+`7739.4430af94.js` (146), `4350.b4c5e2db.js` outside its dictionaries (107),
+`frontend/a2ui-sandbox/a2uiSandboxFrame.html` (105), `1787.8b81b4ff.js` (83). The content is a mix of vendored
+component locale that is visible on screen (`条/页`, `向前 5 页`, `向后 3 页`, `页码`, `请选择年份`,
+`YYYY年M月D日`), console diagnostics (`[Session] 置顶会话列表拉取失败 path=session/list?isPinned=true`), and
+promotional copy of the kind the 1.0.104 report described (`title:"搭子 全新升级！"`).
+
+An earlier revision of these notes stated the residue as "996 quoted Han literals across 26 frontend files
+outside the catalog chunk, 473 in `async/9949.b4e28480.js`". That figure is reproducible but answers a
+different question: it excluded the whole `4350.b4c5e2db.js` chunk instead of the five literals inside it, and
+counted every Han literal whether or not a key covers it — so it included thousands of strings the dictionary
+does translate, while missing 107 literals in the catalog chunk and 105 in the sandbox frame. Redoing a
+number because the definition was loose is the same mistake as the 61-strings count in 1.0.105, one level up:
+the scanner agreed with itself, and only the question it was answering was wrong.
 
 A third copy of the locale→catalog map, with its own `"zh-CN"` entry, also exists in
 `frontend/static/js/async/8192.583105a5.js` (in-file 2 905 338, archive 110 549 650). It is a lazily-loaded
@@ -969,7 +1010,7 @@ name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].
 | 1.0.103 | 676 | `5804e304717b…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.104 | 678 | `aef0d438ef99…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.105 | 704 | `2425a0f28d3e…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
-| 1.0.106 | 749 | `15784c18f183…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup; launch confirmation still open |
+| 1.0.106 | 749 | `15784c18f183…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch (relaunched 31.12.2026, translation accepted) |
 
 An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
@@ -1058,6 +1099,18 @@ alone: in 1.0.106 the minifier gave both bundles the same identifier, so the two
 byte-identical text. Content no longer tells the sites apart — `fileRe` does. When re-deriving a build, check
 that each target still owns its own file even when the matched strings are equal, and keep the fixture that
 asserts it.
+
+A fifth, from the relaunch census: decide what the count is *for* before choosing what to exclude. The first
+attempt at "how much Chinese text escapes the dictionaries" excluded the whole catalog chunk, because that is
+the easy boundary to express, and counted every Han literal inside it. That answers "how much Chinese is in
+these files", not "how much Chinese stays on screen", and it was wrong in both directions at once: it counted
+the 3,350 occurrences that are catalog keys and therefore render English, and it ignored 107 literals in the
+catalog chunk plus 105 in the sandbox frame. Mask the five object literals by their brace-matched ranges, keep
+everything else, and then split what is left by whether the string is a key and whether it reaches `t()` — the
+two facts that decide whether the language switch can act on it. The same applies to the mask itself: those
+ranges belong to one file, and applying them to every file silently deletes real hits (in this archive it
+swallowed 12,032 literals in `a2uiSandboxFrame.html` alone, which is the same arithmetic-drift class as the
+byte-index trap above — plausible output from a correct-looking loop).
 
 ## Verification that was actually run
 
@@ -1178,23 +1231,44 @@ asserts it.
   and no locale lookup in this build. Whether a given banner is served by the backend or hardcoded in the
   archive cannot be told without that banner's actual string, and that check was not done for this release.
 * Launching the app and confirming the interface renders in English — done for 1.0.100 at the time of
-  the original patch, for 1.0.102 on 12.12.2026, for 1.0.103 and 1.0.104 on 23.12.2026 and for 1.0.105 on
-  26.12.2026: the report each time was that the interface is English enough to work in. For 1.0.100–1.0.103
+  the original patch, for 1.0.102 on 12.12.2026, for 1.0.103 and 1.0.104 on 23.12.2026, for 1.0.105 on
+  26.12.2026 and for 1.0.106 on 31.12.2026: the report each time was that the interface is English enough to
+  work in. For 1.0.100–1.0.103
   that meant only individual native-menu items still Chinese, where the icon carries the meaning; for 1.0.104
   it meant the promotional banners; for 1.0.105 the report names no residual at all, which is why the menu,
-  tray and hardcoded-literal figures above are stated as measurements and not as observations. That menu residual is
+  tray and hardcoded-literal figures above are stated as measurements and not as observations. For 1.0.106 the
+  report names one — the newer assistant and bot features — and it is examined in its own bullet below. That menu residual is
   the documented cost of not repacking `build-ts-electron/ui/menu.js`.
 * **1.0.105 launch check: closed.** The patched 1.0.105 build was started on 26.12.2026 and the report is
   that the translation works. Unlike the 1.0.103 and 1.0.104 reports this one does not name a residual, so
   what is still Chinese in this build is stated here by measurement rather than by observation: the native
   menu and the tray carry 31 and 13 `label:` literals with no locale lookup anywhere in either file, and the
-  interface copy that bypasses the catalogs — 996 quoted Han literals across 26 frontend files outside the
-  catalog chunk in 1.0.106, promotional cards included. This bullet previously blamed "61 source strings with
+  interface copy that bypasses the catalogs — 1,224 unmatched Han literals in 19 frontend files under the
+  definition given above, promotional cards included. This bullet previously blamed "61 source strings with
   no English entry"; that count was the quote-scanning artifact described under **The catalogs, measured by
   evaluating them**, and all 61 of those strings do have English values. Whether any of this copy is actually
   on screen in 1.0.105 was not checked, and no claim about it is made.
-* **1.0.106 launch check: open.** The build was patched and verified byte-for-byte against the untouched
-  backup on 31.12.2026, but the patched archive has not been relaunched yet, so nothing here claims a visual
-  result for it. The residuals this build predicts are the same list: the native menu and tray, the
-  hardcoded literals that never reach the catalogs, the 23 catalog values Baidu left Chinese, and everything
-  the model generates. Closing this check is a later commit, as it was for every previous build.
+* **1.0.106 launch check: closed.** The patched build was relaunched on 31.12.2026: the interface is English
+  and the translation is accepted as good enough to work with. The report came with a qualification — quality
+  looks lower in the newer assistant and bot features — and an explanation for it: that this part of the UI
+  arrives over the network, so the patched file never held it. Measured, that explanation does not hold for
+  the interface, and it was worth checking precisely because it would have been written off as unfixable:
+
+  * `build-ts-electron/bridge/ipc/partner/window.js` opens third-party app windows with
+    `void win.loadURL(partner.url)`, but the function starts with
+    `if (electron_1.app.isPackaged || !(0, access_1.canAccessPartner)()) return false;` — in an installed
+    build it refuses before creating a window.
+  * `partner.url` comes from `partnerApps` in the channel config. The only remote URL registered in the
+    archive is a development mock, `https://localhost:3000/haoweilai.html` with `allowInsecureTls: true`,
+    applied only when `NODE_ENV=development`; scanning every `build-ts-electron/config/*.json` for `partner`
+    found none, so the shipped build registers no remote partner app at all.
+  * The assistant vocabulary is physically inside `app.asar`: `专家插件`, `学习辅导`, `数字员工` (9 occurrences),
+    `智能体` (7) and the `搭子` strings sit in `4350.b4c5e2db.js` and `async/9949.b4e28480.js`.
+
+  So the interface of those screens is local and is translated — it is the **English text Baidu ships for
+  them** that is partly Chinese: 52 catalog values still contain Han, 18 of them in assistant, plugin and task
+  vocabulary, 27 untranslated and 25 half-substituted (see **The catalogs, measured by evaluating them**).
+  What genuinely cannot be patched is the content rather than the chrome: bot names, descriptions and published
+  cards the service returns never exist in the archive. The rest of the predicted residual held as measured:
+  the native menu and tray (31 and 13 `label:` literals, no locale lookup), 876 distinct literals with no
+  catalog key, and model output.
