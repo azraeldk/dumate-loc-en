@@ -36,6 +36,7 @@ const B102 = { version: '1.0.102', buildVersion: '652', commit: '11f5821d10eab3f
 const B103 = { version: '1.0.103', buildVersion: '676', commit: '5804e304717bc20c5229b92ad5cfa20b1425ed34' };
 const B104 = { version: '1.0.104', buildVersion: '678', commit: 'aef0d438ef991c432fbd9858958049847a170392' };
 const B105 = { version: '1.0.105', buildVersion: '704', commit: '2425a0f28d3e3e3d58955517c25ac354643fbd68' };
+const B106 = { version: '1.0.106', buildVersion: '749', commit: '15784c18f1832756fc369344ef40672b351a2334' };
 const BOGUS = { version: '1.0.999', buildVersion: '900', commit: '0000000000000000000000000000000000000000' };
 
 // The five literals from TARGETS, embedded the way the real bundles embed them.
@@ -122,7 +123,7 @@ fs.mkdirSync(TMP, { recursive: true });
 
 console.log('1. every build on the verified list is accepted by the gate');
 let r;
-for (const id of [B100, B101, B102, B103, B104, B105]) {
+for (const id of [B100, B101, B102, B103, B104, B105, B106]) {
   reset(id);
   r = run('patch');
   check(id.version + ': dry run exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
@@ -364,6 +365,74 @@ r = run('diff');
 check('1.0.105: sixteen bytes in eight runs', /differing bytes: 16 in 8 run\(s\)/.test(r.stdout), r.stdout);
 r = run('restore', '--apply', '--force');
 check('1.0.105: restore returns the pristine archive', r.status === 0 && sha256(ASAR) === pristine105, 'status=' + r.status + '\n' + r.stdout + r.stderr);
+
+console.log('12. the 1.0.106 layout, where both fallback sites became the same bytes');
+// DuMate 1.0.106 renamed every chunk again and, for the first time, gave both
+// i18next bundles the same variable letter (`o` in index.* and `o` in mcp-app.*,
+// where 1.0.103-1.0.105 had `a`/`o`). The two pattern targets now match text that
+// is identical byte for byte, so `fileRe` is the only thing keeping them apart: if
+// scoping ever broke, one bundle would claim both sites and the plan would show
+// four substitutions instead of five. The getter chunk also carries two locale
+// objects whose values must survive untouched - the short-code map handed to the
+// set-locale IPC call and the alias table that normalizes whatever the platform
+// getter returns.
+const V106 = {
+  'frontend/static/js/2932.35b7e50c.js': 'const gone={"zh-CN":"zh-CN","en-US":"en"};',
+  'frontend/static/js/index.45bc9b92.js': 'const gone=[];function t(e){return e}',
+  'frontend/static/js/mcp-app.f6f7c0fc.js': 'const gone=[];function t(e){return e}',
+  'frontend/a2ui-sandbox/a2uiSandboxFrame.html':
+    '<!doctype html>\n<html lang="zh"><head><meta charset="utf-8"></head><body><div id="sandbox"></div></body></html>\n',
+  'frontend/static/js/4350.b4c5e2db.js':
+    'let M={"zh-CN":"zh-CN","zh-TW":"zh-TW","en-US":"en","ja-JP":"ja","ko-KR":"ko"};' +
+    'let k={platform:"desktop",env:(0,v.u)(),getLanguage:async()=>"zh-CN",setLanguage:async e=>{await window.electronAPI.setLocale(M[e])}};' +
+    'let o={zh:"zh-CN","zh-cn":"zh-CN","en-us":"en-US",ja:"ja-JP",ko:"ko-KR"};',
+  'frontend/static/js/index.b826ca67.js':
+    'let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],o="zh-CN",a=(0,s.Q_)();' +
+    'a.use(r.r9).init({lng:o,fallbackLng:o,resources:{[o]:{translation:{}}},keySeparator:!1,nsSeparator:!1});',
+  'frontend/static/js/mcp-app.6b0b9736.js':
+    'let n=["zh-CN","zh-TW","en-US","ja-JP","ko-KR"],o="zh-CN",a=(0,r.Q_)();' +
+    'function l(e){"u">typeof document&&(document.documentElement.lang="string"==typeof e&&n.includes(e)?e:o)}',
+};
+reset(B106, V106);
+const pristine106 = sha256(ASAR);
+r = run('patch');
+check('1.0.106: gate matches the build', r.stdout.indexOf('MATCHES a verified build') !== -1, r.stdout);
+check('1.0.106: five substitutions planned, not four', (r.stdout.match(/^ {2}\S+  frontend\//gm) || []).length === 5, r.stdout);
+check('1.0.106: getter found in the new chunk', r.stdout.indexOf('platform-language  frontend/static/js/4350.b4c5e2db.js') !== -1, r.stdout);
+check('1.0.106: fallbacks found in the renamed bundles',
+  r.stdout.indexOf('i18n-default-main  frontend/static/js/index.b826ca67.js') !== -1 &&
+  r.stdout.indexOf('i18n-default-mcpapp  frontend/static/js/mcp-app.6b0b9736.js') !== -1, r.stdout);
+check('1.0.106: the identical match text is claimed once per bundle',
+  r.stdout.split(JSON.stringify('ko-KR"],o="zh-CN"')).length - 1 === 2, r.stdout);
+check('1.0.106: neither fallback target reports the other bundle',
+  !/i18n-default-main\s+frontend\/static\/js\/mcp-app\./.test(r.stdout) &&
+  !/i18n-default-mcpapp\s+frontend\/static\/js\/index\./.test(r.stdout), r.stdout);
+check('1.0.106: the sandbox frame is not a site', r.stdout.indexOf('a2uiSandboxFrame') === -1, r.stdout);
+r = run('patch', '--apply', '--force');
+check('1.0.106: apply exits 0', r.status === 0, 'status=' + r.status + '\n' + r.stdout + r.stderr);
+check('1.0.106: all five patched', (r.stdout.match(/  patched  /g) || []).length === 5, r.stdout);
+{
+  const buf = fs.readFileSync(ASAR);
+  const pristine = Buffer.from(buildArchive(B106, V106));
+  const headLen = 8 + pristine.readUInt32LE(4);
+  check('1.0.106: size preserved', buf.length === pristine.length);
+  check('1.0.106: header untouched', buf.slice(0, headLen).equals(pristine.slice(0, headLen)));
+  check('1.0.106: both fallbacks moved', (buf.toString('latin1').match(/"],o="en-US"/g) || []).length === 2,
+    'found ' + (buf.toString('latin1').match(/"],o="en-US"/g) || []).length);
+  check('1.0.106: chinese getter gone', buf.indexOf('getLanguage:async()=>"zh-CN"') === -1);
+  check('1.0.106: the IPC short-code map keeps its literals',
+    buf.indexOf('let M={"zh-CN":"zh-CN","zh-TW":"zh-TW","en-US":"en","ja-JP":"ja","ko-KR":"ko"}') !== -1);
+  check('1.0.106: the alias table keeps its literals',
+    buf.indexOf('let o={zh:"zh-CN","zh-cn":"zh-CN","en-us":"en-US",ja:"ja-JP",ko:"ko-KR"}') !== -1);
+  check('1.0.106: sandbox frame still declares zh',
+    buf.indexOf('<html lang="zh"><head><meta charset="utf-8"></head><body><div id="sandbox"') !== -1);
+}
+r = run('status');
+check('1.0.106: status reports nothing pending', r.stdout.indexOf('targets pending: 0/5') !== -1, r.stdout);
+r = run('diff');
+check('1.0.106: sixteen bytes in eight runs', /differing bytes: 16 in 8 run\(s\)/.test(r.stdout), r.stdout);
+r = run('restore', '--apply', '--force');
+check('1.0.106: restore returns the pristine archive', r.status === 0 && sha256(ASAR) === pristine106, 'status=' + r.status + '\n' + r.stdout + r.stderr);
 
 fs.rmSync(TMP, { recursive: true, force: true });
 

@@ -163,6 +163,11 @@ payload at all, and the main-process contract lists `SUPPORTED_LOCALES = ['zh-CN
 Adding Russian means authoring roughly 2 700 translations for Chinese keys — a translation project,
 not a patch, and out of scope here.
 
+*(Both sentences in that last paragraph were measured against the 1.0.100 layout and both needed correcting
+later: the catalogs in 1.0.106 hold 5,890 keys each, and Russian strings do exist in the payload — nine
+vendored Monaco `nls.messages.*.js` bundles, none of them reachable. The conclusion is unchanged: no DuMate
+locale is Russian, and adding one is a translation project. See the 1.0.106 section.)*
+
 ## Why an in-place edit is allowed to work
 
 An Electron binary carries a fuse configuration: a 32-byte sentinel followed by a version byte, a
@@ -493,6 +498,13 @@ body, because English values are full of commas. The two methods are not compara
 2,319 here as a decrease against 3,241 there; within 1.0.103 the same string-aware walk gives 2,319 for
 every one of the five dictionaries, and 0 nested objects.
 
+**The 2,319 is itself an undercount.** A walk that only recognises a key where a *closing quote* is followed
+by `:` cannot see the keys the minifier emits bare (`chart:`, `App:`, `__self__:` …), which is the flaw
+described in the 1.0.105 section and measured out in the 1.0.106 one. The ratio gives it away in this table
+too: 397,944 bytes over 2,319 pairs is 172 bytes a pair, while 1.0.106 fits 5,890 pairs into 431,140 bytes.
+What the table does establish — five dictionaries with equal key sets, keyed by the Chinese source text, and
+an English catalog with no structural holes — survives; the number in the last column does not.
+
 ## What the 1.0.104 update changed
 
 Fourth update, fourth time the archive was replaced without leaving a backup: `detect` reported
@@ -569,7 +581,8 @@ Three things would have changed this release if they had moved, so all three wer
 * **The catalogs.** Each of the five bodies was measured again in 1.0.104: 397,944 / 479,788 / 442,963 /
   368,470 / 366,143 bytes, 2,319 top-level keys each, no nested objects. Equal lengths and equal key counts
   are not equal *content*, and the 1.0.103 archive is gone, so this document says "the same size", not
-  "identical".
+  "identical". (The 2,319 is the quote-delimited walk again and therefore an undercount — see the note under
+  the 1.0.103 table and the method section under 1.0.106. The byte column is the one to trust.)
 * **The locale contract.** `build-ts-electron/bridge/ipc/locale/contract.js` (483 B) still reads
   `SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']`, `handlers.js` (1,265 B) still returns
   `DEFAULT_LOCALE = 'zh-CN'`, and `build-ts-electron/ui/menu.js` (4,658 B) still has 31 `label:` literals
@@ -650,9 +663,8 @@ so does `zh-CN:{`.
 
 Re-deriving them took a census rather than a grep. The new catalog chunk (`3597.860acdcd.js`, 3 473 691 bytes)
 defines 287 modules of the form `NNNN(e,t,i){`. Exactly five of them hold an object literal with more than
-fifty string-to-string pairs, and in each of those five between 2 376 and 2 437 of the keys — 99.9% of them —
-are Chinese. Nothing else in the chunk looks like a translation table, and the two bundles that import these
-named them:
+fifty string pairs, and nearly every key in those five is Chinese. Nothing else in the chunk looks like a
+translation table, and the two bundles that import these named them:
 
 ```
 index.616e9cfe.js   var s=i(73859),r=i(13254),n=i(62448),a=i(34474),o=i(77893),l=i(68265),d=i(65451);
@@ -679,31 +691,45 @@ list that pulls in `A=i(73859)` (the i18n core) and `w=i(65443)` (the locale→c
 
 — a boolean store with subscribers, defaulting to `false`, not a catalog fetch. No `frontend/` record
 contains a path with `locale`, `lang`, `i18n`, `translation`, `language` or `strings` in it either.
-Measured in 1.0.105:
+Measured in 1.0.105 — the `Entries` column was later shown to be wrong, and the note under the table says how:
 
-| Module | Locale | Offset in `3597.860acdcd.js` | Body | Entries | sha1 |
+| Module | Locale | Offset in `3597.860acdcd.js` | Body | Entries (bad count) | sha1 |
 |---|---|---|---|---|---|
-| `62448` | en | 1 022 518 | 420,105 B | 2,379 | `8b49ab77f5349010…` |
-| `34474` | ja | 1 442 663 | 508,158 B | 2,440 | `0c83456cedbeb661…` |
-| `77893` | ko | 1 950 861 | 468,926 B | 2,408 | `58bfb614806903f2…` |
-| `65451` | zh-TW | 2 419 827 | 389,736 B | 2,440 | `64be9f0a1e41699c…` |
-| `68265` | zh-CN | 2 809 603 | 387,101 B | 2,440 | `282712b688d30407…` |
+| `62448` | en | 1 022 518 | 420,105 B | ~~2,379~~ | `8b49ab77f5349010…` |
+| `34474` | ja | 1 442 663 | 508,158 B | ~~2,440~~ | `0c83456cedbeb661…` |
+| `77893` | ko | 1 950 861 | 468,926 B | ~~2,408~~ | `58bfb614806903f2…` |
+| `65451` | zh-TW | 2 419 827 | 389,736 B | ~~2,440~~ | `64be9f0a1e41699c…` |
+| `68265` | zh-CN | 2 809 603 | 387,101 B | ~~2,440~~ | `282712b688d30407…` |
 
-Two things fall out of that table that an earlier release could not state. The five bodies are no longer
-equal in size, so "same length" is not even a thing to compare across builds anymore. And because the
-`zh-CN` module is an identity map (all 2,440 pairs have key == value), its 2,440 entries are the count of
-*source strings* — which makes the English catalog's 2,379 measurable against it: **97.5% of the source
-strings have an English entry**, 61 do not, and none is English-only. The English values themselves were
-counted too, because "has an entry" is not "is English": 2,371 of the 2,379 contain Latin letters — 22 of
-those also contain Chinese characters —, 6 are Chinese-only, 2 carry no letters at all, 13 are identical to
-their key, and none is empty. Those 61 were then enumerated rather
-than characterised from the window: 37 interpolate a value (`“{{name}}”的位置未知，暂不可添加至对话`,
-`确认将「{{task}}」迁入「{{target}}」吗？`), 43 wrap a name in `「…」` (`「应用开发」`), 15 wrap it in `“…”`
-(`“我的时刻”`), and exactly one of the 61 has none of the three — `请点击右上角...，选择默认浏览器打开`. Read
-together they are the confirmation dialogs of the project and task movers, the steps of the WeCom and 如流
-bot-onboarding wizard, the `“自动化”全新上线！` announcement and one 575-character user-profile prompt
-template. That is the same class of copy the 1.0.104 report named, now established from the catalog itself
-instead of from what happened to be visible on screen.
+One thing falls out of that table that an earlier release could not state: the five bodies are no longer
+equal in size, so "same length" is not even a thing to compare across builds anymore.
+
+**The entry counts are an artifact of how they were measured, and the 1.0.105 release notes repeated them.**
+They came from a scanner that walks `"key":"value"` pairs, but the minifier leaves nine keys in every catalog
+unquoted because they are valid JavaScript identifiers — `__self__`, `bibili`, `chart`, `English`, `local`,
+`screenshot`, `App`, `App_id`, `Edge` — and the scanner desynchronises at the first one. Re-run against
+1.0.106 the same method produced 2,456 and 2,517 pairs for the same five modules; measured instead by
+brace-matching each literal (skipping string bodies, with escape handling) and evaluating it, **all five
+modules hold the same 5,890 keys**, the key sets are identical across the five, and no value is blank. The
+size column was right all along and is what should have raised the doubt: 431,140 bytes across 5,890 English
+pairs is ~73 bytes a pair, while 2,379 pairs in 420,105 bytes would mean 176. So the correction is not a
+renumbering but a reversal — **there are no missing English entries**, and the residual Chinese after the
+patch is not an absent dictionary entry.
+
+The English values counted properly, in 1.0.106: 5,863 of the 5,890 contain Latin letters, 23 are still
+Chinese text (`搜索任务`, `项目删除成功`, and the language names `繁體中文`, `简体中文`, `日本語`, `한국어`, which are
+correct as they stand), 4 contain no letters at all, 39 are identical to their key, none is empty. The
+`zh-CN` module is an identity map on 5,889 of its keys; the exception is `活动_assistant` → `活动`.
+
+The 61 strings the bad count called untranslated were then enumerated, and all 61 *are* catalog keys with
+English values — including everything quoted there: `“我的时刻”`, the confirmation dialogs of the project and
+task movers, the steps of the WeCom and 如流 bot-onboarding wizard, the `“自动化”全新上线！` announcement, and
+the 575-character user-profile prompt template, which translates as
+`Compile a profile of me so I can move to another AI assistant…`. What stays Chinese after the patch is text
+that never reaches the catalog at all: measured in 1.0.106, 996 quoted string literals containing Han
+characters live in 26 frontend files outside the catalog chunk, 473 of them in
+`frontend/static/js/async/9949.b4e28480.js` — the same class of copy the 1.0.104 report described as
+promotional banners (`title:"搭子 全新升级！"`), plus the native menu and tray labels.
 
 A third copy of the locale→catalog map, with its own `"zh-CN"` entry, also exists in
 `frontend/static/js/async/8192.583105a5.js` (in-file 2 905 338, archive 110 549 650). It is a lazily-loaded
@@ -780,6 +806,148 @@ it: there is no language setting to use, only a constant to rewrite.
   worksheet-name branch that carried Cyrillic in 1.0.104 are not in this archive at all — a reminder that
   the census has to be re-run rather than re-cited.
 
+  **Partly retracted in 1.0.106.** The "zero" above came from a text-file census of 154 records; the 1.0.106
+  census covers 265, and Russian code strings *are* present in the payload — nine
+  `frontend/static/monaco/vs/nls.messages.*.js` bundles including `nls.messages.ru.js` (538 578 B), a
+  TypeScript diagnostic-locale list containing `"ru"`, and keyboard-map tables keyed `"ru"`. They are
+  vendored Monaco, not a DuMate locale, and they are unreachable: `availableLanguages` and `vs/nls` occur
+  zero times in text records outside `frontend/static/monaco/` across the whole archive. The Cyrillic total
+  of 2 876 reproduced exactly, but spread over four files rather than three (1 371 + 1 371 + 70 + 64). The
+  1.0.105 archive no longer exists on this machine, so whether it shipped the same Monaco bundles cannot be
+  re-checked; what can be said is that its scan was narrower than the number it printed.
+
+## What the 1.0.106 update changed
+
+Sixth update, sixth replaced archive, sixth `detect` reporting `backup : none`. The archive grew
+11,869,695 bytes — the largest jump of the series, nearly double 1.0.105's — and for the second build in a
+row **no target had to change**; only a row in `VERIFIED_BUILDS` was added. Two things did move, though, and
+one of them is the kind that normally breaks a content-based patch.
+
+| | 1.0.105 | 1.0.106 |
+|---|---|---|
+| install dir | `C:\Program Files\DuMate` | unchanged |
+| `app.asar` | 123,553,380 B | 135,423,075 B |
+| header block / `dataOffset` | 1,393,196 / 1,393,204 | 1,440,420 / 1,440,428 |
+| JSON header length | — | 1,440,410 B |
+| files | 5,375 | 5,551 (5 unpacked `build-ts-electron/native/*.node`, so a packed-only walk sees 5,546) |
+| `frontend/` records | 642 (94,273,686 B) | 734 (105,415,095 B) |
+| sha256, untouched | `69d25cc757c9de28…` | `fb750b930d88b2197a48be8a42cc0ad36e94c630f9203af0f3fdd8a48254647c` |
+| Electron fuses | `101100011`, integrity off | unchanged |
+| catalog chunk | `frontend/static/js/3597.860acdcd.js` | `frontend/static/js/4350.b4c5e2db.js` |
+| fallback constant, index bundle | `a="zh-CN"` | `o="zh-CN"` |
+| fallback constant, mcp-app bundle | `o="zh-CN"` | `o="zh-CN"` (unchanged) |
+| catalogs | five webpack modules, source-keyed | same five modules, same shape |
+| build / h5 commit | 704 / `2425a0f28d3e…` | 749 / `15784c18f183…` |
+
+### The five sites in 1.0.106
+
+Same style as the tables above (`dataOffset` 1,440,428 plus the file's offset in the index):
+
+| Site | 1.0.105 | 1.0.106 |
+|---|---|---|
+| `getLanguage:async()=>"zh-CN"` | `3597.860acdcd.js` @ 94 135 592 (in-file 918 627) | `4350.b4c5e2db.js` @ 97 054 872 (in-file 1 044 038) |
+| i18next fallback, main window | `index.616e9cfe.js` @ 116 341 046 (in-file 627 723) | `index.b826ca67.js` @ 118 600 141 (in-file 404 762) |
+| i18next fallback, MCP windows | `mcp-app.b2072c70.js` @ 119 057 161 (in-file 135 588) | `mcp-app.6b0b9736.js` @ 120 512 345 (in-file 134 959) |
+| `frontend/index.html` | @ 31 981 466 (in-file 16) | @ 32 710 073 (in-file 16) |
+| `frontend/mcp-app.html` | @ 31 983 626 (in-file 346) | @ 32 712 058 (in-file 346) |
+
+The plan, verbatim, run with no override because the build was on the list by then:
+
+```
+verified build : qianfan-desktop-app 1.0.106 (build 749, h5 15784c18f183)
+installed build: MATCHES a verified build
+
+Plan (5 substitutions, all size-preserving):
+  platform-language  frontend/static/js/4350.b4c5e2db.js @1044038  -> archive offset 97054872  matched "getLanguage:async()=>\"zh-CN\""
+  i18n-default-main  frontend/static/js/index.b826ca67.js @404762  -> archive offset 118600141  matched "ko-KR\"],o=\"zh-CN\""
+  i18n-default-mcpapp  frontend/static/js/mcp-app.6b0b9736.js @134959  -> archive offset 120512345  matched "ko-KR\"],o=\"zh-CN\""
+  html-lang-index  frontend/index.html @16  -> archive offset 32710073  matched "<html lang=\"zh\">"
+  html-lang-mcpapp  frontend/mcp-app.html @346  -> archive offset 32712058  matched "<html lang=\"zh\">"
+```
+
+### Both bundles matched the same bytes, and the filename scope is what kept them apart
+
+The letters have been the recurring risk: `n` in both bundles for 1.0.100–1.0.102, then 1.0.103 split them —
+`a` for the index bundle, `o` for the MCP one — and 1.0.104 and 1.0.105 kept that pair. In 1.0.106 the index
+bundle's constant became `o` too. That makes the two pattern targets match **byte-identical text** —
+`ko-KR"],o="zh-CN"` appears in both bundles — so from that build on, nothing about the regular expression
+distinguishes them. The only thing that does is each target's `fileRe`: `^frontend/static/js/index\.` for
+`i18n-default-main` and `^frontend/static/js/mcp-app\.` for `i18n-default-mcpapp`.
+
+That is worth stating as a design fact rather than a curiosity, because it is the case the ownership guard
+was built for. If `fileRe` were dropped from either target, the first target would claim both matches and
+the second would report nothing to do — or, depending on iteration order, both would claim the same byte and
+`patch` would abort with the borrowed-byte refusal. Either outcome is caught by the suite, which now rebuilds
+exactly this layout: section 12's fixture puts the identical `ko-KR"],o="zh-CN"` in both bundles, plus a
+third `<html lang="zh">` in a file no target names, and asserts that the matched text is claimed exactly
+twice — once per bundle — and that five substitutions, not four or six, are planned.
+
+### The catalogs, measured by evaluating them instead of scanning them
+
+All five modules are still in the catalog chunk (`4350.b4c5e2db.js`, 3,557,143 B, archive 96 010 834), still
+keyed by the Chinese source string, still fully static:
+
+| Module | Locale | Offset in `4350.b4c5e2db.js` | Body | Keys |
+|---|---|---|---|---|
+| `62448` | en | 1 187 307 – 1 618 446 | 431,140 B | 5,890 |
+| `34474` | ja | 1 618 485 | 522,683 B | 5,890 |
+| `77893` | ko | 2 141 206 | 482,227 B | 5,890 |
+| `65451` | zh-TW | 2 623 471 | 400,063 B | 5,890 |
+| `68265` | zh-CN | 3 023 572 | 397,357 B | 5,890 |
+
+Key sets are identical across the five modules, every value is a non-blank string, and the English module has
+an entry for every source string — which is what forced the correction in the 1.0.105 section above. The
+value census for English: 5,863 values contain Latin letters, 23 are Chinese, 4 carry no letters, 39 equal
+their key. `zh-CN` is an identity map on 5,889 keys, the exception being `活动_assistant` → `活动`.
+
+Getting those numbers right required a method change, and the wrong method is worth documenting because it
+survived two releases of these notes. Counting pairs by walking `"key":"value"` occurrences desynchronises on
+the nine keys the minifier emits unquoted (`__self__`, `bibili`, `chart`, `English`, `local`, `screenshot`,
+`App`, `App_id`, `Edge`) and reports roughly 2,4xx for a catalog of 5,890. A depth-0 comma count is also
+unreliable here (it gave 5,938 against a colon count of 5,899) because unquoted and oddly-shaped keys put
+commas where the counter does not expect them. What works: brace-match the object literal while skipping
+string bodies with escape handling, then `(0, eval)('(' + text + ')')` and `Object.keys` — `JSON.parse` is not
+an option on these literals, since they contain `\xNN` escapes that strict JSON rejects.
+
+The locale→module resolver is a small module of its own in the same chunk, `93074` at in-file 3 420 993
+(193 B, 13 pairs):
+
+```
+{zh:"zh-CN","zh-cn":"zh-CN","zh-hans":"zh-CN","zh-tw":"zh-TW","zh-hant":"zh-TW","zh-hk":"zh-TW",en:"en-US",…}
+```
+
+The second locale-keyed map that 1.0.105's notes documented — `{"zh-CN":3865.A` — no longer exists as written.
+The real one in 1.0.106 is `let w={"zh-CN":y.A,"zh-TW":A.A,"en-US":v.A,"ja-JP":x.A,"ko-KR":b.A}` at
+`frontend/static/js/async/9949.b4e28480.js` in-file 5 322 457, reached through a lazily-loaded chunk and keyed
+by the already-resolved locale. Like its predecessor it is not a sixth site: it decides which catalog a locale
+maps to, not which locale is in force. The 13 `"zh-CN"` occurrences in that same file are component-level
+locale fallbacks driven by the same `Nm` constant from module `73859` that the patched bundles import, so
+they follow the patch rather than competing with it.
+
+### What was re-measured instead of assumed
+
+* **New language sources.** Every `getLanguage` hit in 1.0.106 was read: the extras belong to highlight.js
+  and i18next helpers, not to DuMate's locale decision. `Nm="zh-CN"` in module `73859` is still inlined in
+  both bundles, and the five-locale literal `["zh-CN","zh-TW","en-US","ja-JP","ko-KR"]` occurs exactly twice.
+  Nothing in this build adds a sixth place that has to be patched.
+* **The locale contract.** `build-ts-electron/bridge/ipc/locale/contract.js` is still 483 B with
+  `SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko']`, `handlers.js` still 1,265 B returning
+  `DEFAULT_LOCALE = 'zh-CN'`. `ui/menu.js` (4,658 B) and `ui/tray.js` (6,737 B) still carry 31 and 13
+  occurrences of `label:` with no occurrence of `locale` in either — same sizes and same counts as 1.0.105.
+* **The third `<html lang="zh">`.** Still present and still unnamed by any target, now at archive
+  30 003 953 in `frontend/a2ui-sandbox/a2uiSandboxFrame.html` (in-file 16). The three documents under
+  `build-ts-electron/ui/` — `auth-drag-guide.html` (10 908 B), `cua-banner.html` (10 608 B) and
+  `screenshot-overlay/index.html` (8 293 B) — each still hold `<html lang="zh-CN">` at in-file 16.
+* **Russian.** 734 `frontend/` records / 105,415,095 bytes, 265 of them text files / 47,498,210 bytes. This
+  time the scan found Russian code strings — in vendored Monaco (`nls.messages.ru.js`, 538,578 B, and eight
+  siblings) — and found `availableLanguages` and `vs/nls` zero times outside `frontend/static/monaco/`, which
+  is what makes them inert. Cyrillic in the application chunks is 2,876 code points in four files: two
+  `windows1251` code-page tables (1,371 each, `1787.8b81b4ff.js`, `7739.4430af94.js`), a packed
+  `Uint16Array` (70, `async/5582.a1458361.js` @778 942) and a Cyrillic→Latin transliteration table
+  (64, `async/4172.ba63dedd.js` @498 459). The 1.0.105 notes said "zero occurrences of `ru`"; that sentence
+  could not have survived a scan of `frontend/static/`, and re-running the census rather than re-citing it is
+  what caught it. Counting non-ASCII over a `latin1` decode returns zero — another way this was nearly wrong.
+
 ## Version gate
 
 Unique-literal matching is a good guard, but it is not enough on its own: a future build could rename
@@ -801,6 +969,7 @@ name, version, buildVersion, innerVersions["qianfan-desktop-h5/BranchPipeline"].
 | 1.0.103 | 676 | `5804e304717b…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.104 | 678 | `aef0d438ef99…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
 | 1.0.105 | 704 | `2425a0f28d3e…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup, English UI after launch |
+| 1.0.106 | 749 | `15784c18f183…` | literal search (3 of 5) + pattern search (2 of 5), applied patch, byte diff against the untouched backup; launch confirmation still open |
 
 An archive that matches none of them aborts before the patch sites are even scanned: no read for
 patching, no write, no backup, exit code 1. `--allow-unsupported-version` overrides it for someone who
@@ -817,7 +986,10 @@ were located again from scratch before the build was accepted), but the tooling 
 survive it. 1.0.105 is the stronger version of that result: the translation layer underneath the sites was
 rewritten, six and three-quarter megabytes of archive moved, every JS chunk hash changed, and the five
 targets still resolved on the first pass, in their own bundles, with nothing borrowed — so this release,
-too, is one row in the table and one row in the test suite.
+too, is one row in the table and one row in the test suite. 1.0.106 is the same result one step closer to
+the guard itself: the archive grew eleven and a half megabytes, both i18next sites collapsed onto the same
+identifier and therefore onto the same matched bytes, and admitting the build was still a `VERIFIED_BUILDS`
+row plus a fixture — because the targets never relied on the letters differing.
 
 ## What was deliberately left alone
 
@@ -826,17 +998,21 @@ too, is one row in the table and one row in the test suite.
 * `build-ts-electron/ui/menu.js` — the native menu. Its labels are Chinese literals in main-process
   code with no translation layer. Replacing them with English requires *different* lengths, which
   breaks the size-preserving property and needs a real repack with recalculated offsets and hashes.
-  Doable, but a different and much more invasive change; the same applies to `ui/tray.js` (measured in
-  1.0.105: 6,737 B, 13 `label:` literals, no `locale` lookup), the
+  Doable, but a different and much more invasive change; the same applies to `ui/tray.js` (measured again in
+  1.0.106: 6,737 B, 13 `label:` literals, no `locale` lookup — identical to 1.0.105), the
   floating ball and `<title>` in the HTML files.
-* The third `<html lang="zh">` in 1.0.105, in `frontend/a2ui-sandbox/a2uiSandboxFrame.html` at in-file 16
-  (archive 29 275 678). No target names that file, so it is neither searched nor written; a sandbox frame
+* The third `<html lang="zh">`, in `frontend/a2ui-sandbox/a2uiSandboxFrame.html` at in-file 16 (archive
+  29 275 678 in 1.0.105, 30 003 953 in 1.0.106). No target names that file, so it is neither searched nor written; a sandbox frame
   whose document language disagrees with the app language has no visible consequence, and adding it as a
   sixth target would make every future build a six-site problem.
-* The duplicate locale map in `frontend/static/js/async/8192.583105a5.js` (in-file 2 905 338), which picks
-  a catalog module for an already-resolved locale rather than deciding which locale is in force.
-* The Russian locale. `SUPPORTED_LOCALES` does not contain it, no catalog contains a `ru` key, and no `ru`
-  string exists in the 1.0.105 payload.
+* The duplicate locale map, in `frontend/static/js/async/8192.583105a5.js` (in-file 2 905 338) in 1.0.105 and
+  in `frontend/static/js/async/9949.b4e28480.js` (in-file 5 322 457) in 1.0.106, which picks a catalog module
+  for an already-resolved locale rather than deciding which locale is in force.
+* The Russian locale. `SUPPORTED_LOCALES` does not contain it and none of the five catalogs is Russian. What
+  *does* exist in the payload, and what an earlier version of this document denied, is Russian inside the
+  vendored Monaco editor — nine `nls.messages.*.js` bundles including `nls.messages.ru.js`. Nothing outside
+  `frontend/static/monaco/` ever sets `vs/nls`, so no amount of patching DuMate's own code would reach them;
+  a Russian UI would be a translation project, not a switch. See the 1.0.106 census above.
 * The `.pak` locale files — they were never the cause.
 
 ## Reproducing this on another build
@@ -862,6 +1038,26 @@ completely unrelated code. Slice the buffer and decode the window instead:
 `buf.slice(i - 200, i + 200).toString('utf8')`. Making exactly this mistake briefly suggested that the
 i18next literal had moved into the MCP-host module; the byte-accurate dump showed the construct was
 unchanged and only the chunk name had moved.
+
+A second trap, learned by publishing a wrong number: `latin1` decoding preserves byte indices, which is why it
+is convenient for offset arithmetic, but it destroys every multi-byte sequence. A Cyrillic or Han regex run
+over `buf.toString('latin1')` returns **zero matches** — that is how a census briefly concluded that no
+Russian string exists in the archive. Decode `utf8` for anything that counts non-ASCII characters, and use
+`latin1` only for `indexOf` on ASCII needles.
+
+A third, from the same release: do not count catalog entries by walking `"key":"value"` occurrences. Webpack's
+minifier leaves valid identifiers unquoted (`chart:`, `App:`, `__self__:` …), so a quote-delimited scanner
+desynchronises at the first one and reports a fraction of the real size — here 2,379 instead of 5,890, which
+then got blamed for the residual Chinese. Brace-match the literal (skipping string bodies and escapes) and
+`(0, eval)('(' + text + ')')`, then `Object.keys`; `JSON.parse` rejects the `\xNN` escapes these catalogs
+contain. Cross-check the count against the body size before believing it: 420,105 bytes across 2,379 pairs is
+176 bytes a pair, which is not what these strings look like.
+
+A fourth, and it is the reason the pattern targets are scoped by filename rather than matched on content
+alone: in 1.0.106 the minifier gave both bundles the same identifier, so the two i18next sites match
+byte-identical text. Content no longer tells the sites apart — `fileRe` does. When re-deriving a build, check
+that each target still owns its own file even when the matched strings are equal, and keep the fixture that
+asserts it.
 
 ## Verification that was actually run
 
@@ -929,6 +1125,24 @@ unchanged and only the chunk name had moved.
   119 057 172-119 057 175 — again at 22 / 11 / 12 bytes from the planned match, and nowhere else.
   `status` afterwards reports `targets pending: 0/5` with all five sites `patched … [en]`, and the untouched
   third `<html lang="zh">` in `a2uiSandboxFrame.html` is still there, unread by any target.
+* **1.0.106 applied on the same machine** (elevated, sixth time): the untouched archive hashed
+  `fb750b930d88b2197a48be8a42cc0ad36e94c630f9203af0f3fdd8a48254647c` and the copy written to
+  `app.asar.bak-orig` hashes identically; after the patch the live file is
+  `df9afe29fc7abfb05e6a682e2ddae0d84de4a056cedab71212db8628dbe34acb`. Size still 135 423 075 bytes, header
+  byte-identical to that backup, `diff` again 16 bytes in 8 runs: single runs in the two HTML files at
+  32 710 085 and 32 712 070, and two per JS site at 97 054 894-97 054 897, 118 600 152-118 600 155 and
+  120 512 356-120 512 359 — still at 22 / 11 / 12 bytes from the planned matches despite both i18next sites
+  now matching the same text, and nowhere else. `status` afterwards reports `targets pending: 0/5` with all
+  five sites `patched … [en]`, each read back holding `en-US` (or `lang="en"`), and the third
+  `<html lang="zh">` in `a2uiSandboxFrame.html` is still `zh` at archive 30 003 953. The five unpacked
+  `build-ts-electron/native/*.node` records were checked not to shadow any target path.
+* `npm test` after the 1.0.106 changes: **158 checks passing** (133 before). Six are the gate accepting the
+  new build; the rest are a twelfth group that rebuilds the 1.0.106 layout — the getter in `4350.*.js`, both
+  fallbacks using the *same* letter `o` in the two bundles, and the same third `<html lang="zh">` in a file no
+  target names — and asserts that the identical matched text `ko-KR"],o="zh-CN"` is claimed exactly twice,
+  once per bundle, before running plan → apply → status → diff → restore over it. That last assertion is the
+  point of the group: with equal letters, equal text and two files, only the per-target filename scope stops
+  one site from eating the other.
 * `npm test` after the 1.0.105 changes: **133 checks passing** (112 before). Six are the gate accepting the
   new build; the rest are an eleventh group that rebuilds the 1.0.105 layout — the getter in
   `3597.*.js` rather than `1084.*.js`, the fallbacks in the renamed `index.*.js` / `mcp-app.*.js` bundles,
@@ -968,12 +1182,19 @@ unchanged and only the chunk name had moved.
   26.12.2026: the report each time was that the interface is English enough to work in. For 1.0.100–1.0.103
   that meant only individual native-menu items still Chinese, where the icon carries the meaning; for 1.0.104
   it meant the promotional banners; for 1.0.105 the report names no residual at all, which is why the menu,
-  tray and 61-string figures above are stated as measurements and not as observations. That menu residual is
+  tray and hardcoded-literal figures above are stated as measurements and not as observations. That menu residual is
   the documented cost of not repacking `build-ts-electron/ui/menu.js`.
 * **1.0.105 launch check: closed.** The patched 1.0.105 build was started on 26.12.2026 and the report is
   that the translation works. Unlike the 1.0.103 and 1.0.104 reports this one does not name a residual, so
   what is still Chinese in this build is stated here by measurement rather than by observation: the native
   menu and the tray carry 31 and 13 `label:` literals with no locale lookup anywhere in either file, and the
-  61 source strings counted under **The catalogs were rebuilt** have no English entry — confirmation dialogs
-  with substitutions, the bot-onboarding wizard, one announcement and one long prompt template. Whether any of
-  those is actually on screen in this build was not checked, and no claim about it is made.
+  interface copy that bypasses the catalogs — 996 quoted Han literals across 26 frontend files outside the
+  catalog chunk in 1.0.106, promotional cards included. This bullet previously blamed "61 source strings with
+  no English entry"; that count was the quote-scanning artifact described under **The catalogs, measured by
+  evaluating them**, and all 61 of those strings do have English values. Whether any of this copy is actually
+  on screen in 1.0.105 was not checked, and no claim about it is made.
+* **1.0.106 launch check: open.** The build was patched and verified byte-for-byte against the untouched
+  backup on 31.12.2026, but the patched archive has not been relaunched yet, so nothing here claims a visual
+  result for it. The residuals this build predicts are the same list: the native menu and tray, the
+  hardcoded literals that never reach the catalogs, the 23 catalog values Baidu left Chinese, and everything
+  the model generates. Closing this check is a later commit, as it was for every previous build.

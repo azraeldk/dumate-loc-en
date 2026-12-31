@@ -27,21 +27,25 @@ Five size-preserving byte substitutions inside `resources/app.asar`:
 
 The hashed bundle names in row 1 change from build to build (`8188.87e3b74d.js` in 1.0.100,
 `2932.35b7e50c.js` in 1.0.101, `2924.b15a9d12.js` in 1.0.102, `3120.27260411.js` in 1.0.103,
-`1084.b8a481c9.js` in 1.0.104, `3597.860acdcd.js` in 1.0.105), which is why the tool searches for the
-literal instead of trusting an offset.
+`1084.b8a481c9.js` in 1.0.104, `3597.860acdcd.js` in 1.0.105, `4350.b4c5e2db.js` in 1.0.106), which is why
+the tool searches for the literal instead of trusting an offset.
 
 `<id>` in rows 2 and 3 is whatever one-letter name the minifier gave the fallback constant in that
-build: `a`/`n` in 1.0.100–1.0.102, `a`/`o` in 1.0.103, 1.0.104 and 1.0.105. Those two sites are matched as a
-pattern — the identifier is recognised, not pinned, and written back byte-for-byte — so a rename in the
-next build moves only the locale literal. The two bundles are told apart by their stable entry names
-(`index.*.js` and `mcp-app.*.js`), not by the variable.
+build: `a`/`n` in 1.0.100–1.0.102, `a`/`o` in 1.0.103, 1.0.104 and 1.0.105, `o`/`o` in 1.0.106. Those two
+sites are matched as a pattern — the identifier is recognised, not pinned, and written back byte-for-byte —
+so a rename in the next build moves only the locale literal. The two bundles are told apart by their stable
+entry names (`index.*.js` and `mcp-app.*.js`), not by the variable. That scoping stopped being cosmetic in
+1.0.106: because both bundles landed on `o`, the two matches are the same eight bytes of text, and the
+filename is the only thing that keeps one bundle from claiming the other's site. A test asserts that each
+bundle reports its own copy.
 
 Row 1 is the one that actually decides the UI language: the app's i18next layer asks
 `window.electronAPI`-backed platform object `getLanguage()`, and that function returns a literal
 string instead of reading any preference. Rows 2 and 3 are the fallback constants used when the
 platform call is unavailable. Rows 4 and 5 keep the document language consistent.
 
-The vendor's own comments in 1.0.105 say as much: the preload lists `setLocale` with the note that
+The vendor's own comments in 1.0.106 say as much — re-read in this build, at the same paths and the same
+sizes as before: the preload lists `setLocale` with the note that
 "`getLanguage` is currently hardcoded on the h5 side", the get-locale handler "returns the fixed default
 language at this stage", and the set-locale handler "only validates the target language … without
 persisting it". A switch call exists in the renderer; it leads to a handler that throws the value away.
@@ -50,16 +54,26 @@ Every replacement has **exactly the same byte length** as what it replaces (16 b
 The asar archive is **not repacked**: the header, the file index and every file offset stay bit for
 bit identical, so nothing else in the archive has to be re-addressed. A complete English catalog is
 already shipped in the bundle, and 1.0.105 only moved it: where 1.0.103 and 1.0.104 chained the five
-dictionaries as one object per locale keyed by the locale code (`"en-US": {…}`), 1.0.105 keeps them as
-five separate webpack modules inside `frontend/static/js/3597.860acdcd.js`, each a plain object keyed by
-the Chinese source string. The English module is 420,105 bytes and 2,379 entries: 2,371 values contain
-Latin letters — 22 of those still carry Chinese characters as well —, 6 are Chinese-only, 2 have no letters
-at all, 13 are identical to their key and none is empty. The `zh-CN` source module has 2,440 entries, so 61
-source strings have no English entry — 60
-of the 61 either interpolate a value (`{{name}}`, `{{task}}`) or name something in CJK quotes (`「…」`,
-`“…”`), and they are the confirmation dialogs of the project and task movers, the bot-onboarding wizard
-steps and one 575-character prompt template; the single plain sentence is an onboarding instruction. Those
-61 are what still reads Chinese in an otherwise English window. No translation is invented here.
+dictionaries as one object per locale keyed by the locale code (`"en-US": {…}`), 1.0.105 and 1.0.106 keep
+them as five separate webpack modules — `3597.860acdcd.js` and `4350.b4c5e2db.js` respectively — each a plain
+object keyed by the Chinese source string. Measured in 1.0.106 by evaluating the literals rather than
+scanning them: all five modules carry the **same 5,890 keys**, all values are strings, none is blank, and
+the English module — 431,140 bytes — has an entry for every source string. Of its values, 5,863 contain
+Latin letters, 23 are still Chinese (`搜索任务`, `项目删除成功`, and the language names `繁體中文`, `简体中文`,
+`日本語`, `한국어`, which are correct as they stand), 4 contain no letters at all, and 39 are identical to their
+key.
+
+That corrects something stated in the 1.0.105 notes here, where the catalog was reported as 2,379 entries
+out of a 2,440-key source with 61 strings missing and the residual Chinese was attributed to those 61. The
+figure came from a scanner that walks quote-delimited pairs. Nine keys in each catalog are emitted unquoted
+by the minifier — `__self__`, `bibili`, `chart`, `English`, `local`, `screenshot`, `App`, `App_id`, `Edge` —
+because they are valid JavaScript identifiers, and the scanner desynchronised at the first one. The counts
+above are from the parsed object. The conclusion changes in kind, not in direction: what stays Chinese after
+the patch is not an absent dictionary entry but text that never reaches the dictionary — quoted literals
+inside feature bundles (996 of them containing Han characters across 26 frontend files outside the catalog
+chunk, 473 in `frontend/static/js/async/9949.b4e28480.js` alone, including promotional cards such as
+`title:"搭子 全新升级！"`) and the native menu and tray labels. No translation is invented here either way.
+
 
 ### Requirements
 
@@ -98,7 +112,7 @@ node dumate-loc.js diff               # byte-level diff of app.asar vs. the unto
 node dumate-loc.js restore            # preview rollback
 node dumate-loc.js restore --apply    # roll back to Chinese
 node dumate-loc.js status --asar "D:\path\to\app.asar"   # explicit archive path
-npm test                              # 112 checks on a synthetic archive: gate, sites, backup rotation, refusals
+npm test                              # 158 checks on a synthetic archive: gate, sites, backup rotation, refusals
 ```
 
 The tool is safe to re-run: it skips sites that are already English and stops with a diagnostic if a
@@ -117,12 +131,13 @@ inside the archive and compares them with the builds the patch was verified agai
 | qianfan-desktop-app 1.0.103 (build 676) | `5804e304717bc20c5229b92ad5cfa20b1425ed34` |
 | qianfan-desktop-app 1.0.104 (build 678) | `aef0d438ef991c432fbd9858958049847a170392` |
 | qianfan-desktop-app 1.0.105 (build 704) | `2425a0f28d3e3e3d58955517c25ac354643fbd68` |
+| qianfan-desktop-app 1.0.106 (build 749) | `15784c18f1832756fc369344ef40672b351a2334` |
 
 *Verified* means the archive was read and all five literals were found exactly once inside the same
 constructs, so the substitutions can be placed with confidence. A build on the list is accepted:
 
 ```
-verified build : qianfan-desktop-app 1.0.105 (build 704, h5 2425a0f28d3e)
+verified build : qianfan-desktop-app 1.0.106 (build 749, h5 15784c18f183)
 installed build: MATCHES a verified build
 ```
 
@@ -165,7 +180,7 @@ VERIFIED_BUILDS requires locating all sites in it first.
 ```
 
 Both refusals — an unverified version and an unlocatable site — are asserted by `npm test` together
-with the byte-identical result of each (`test/patch-cycle.js`, 112 checks).
+with the byte-identical result of each (`test/patch-cycle.js`, 158 checks).
 
 ### Rollback
 
@@ -185,12 +200,20 @@ This patch changes the **interface language only**. Expect these to remain Chine
 
 * The native application menu (File/Edit/View/Window/Help) and the tray menu — their labels are
   hardcoded literals in `build-ts-electron/ui/menu.js` (31 `label:` literals) and
-  `build-ts-electron/ui/tray.js` (13), re-counted in 1.0.105, main-process code that contains no
-  `locale` lookup at all, not the i18n bundle.
+  `build-ts-electron/ui/tray.js` (13), re-counted in 1.0.106 at the same sizes as in 1.0.105
+  (4 658 B and 6 737 B), main-process code that contains no occurrence of `locale` at all, not the i18n
+  bundle.
 * The A2UI sandbox frame: `frontend/a2ui-sandbox/a2uiSandboxFrame.html` carries a third
-  `<html lang="zh">`, which is deliberately not a target. The two document-language sites name their
-  files, so a tag in another document is neither rewritten nor counted.
-* Any Chinese literal in the UI that bypasses the translation catalog.
+  `<html lang="zh">` (in-file 16, archive offset 30 003 953 in 1.0.106), which is deliberately not a
+  target. The two document-language sites name their
+  files, so a tag in another document is neither rewritten nor counted. Three more documents under
+  `build-ts-electron/ui/` — `auth-drag-guide.html` (10 908 B), `cua-banner.html` (10 608 B) and
+  `screenshot-overlay/index.html` (8 293 B), each `<html lang="zh-CN">` at in-file 16 — are likewise
+  untouched: they are separate small windows of the main process, not the patched renderer.
+* Any Chinese literal in the UI that bypasses the translation catalog. In 1.0.106 that is measurable:
+  996 quoted string literals containing Han characters live in 26 frontend files outside the catalog
+  chunk — 473 in `frontend/static/js/async/9949.b4e28480.js`, 155 in `4537.3eb81f1b.js`, 119 in the patched
+  `index.b826ca67.js` itself — and 23 English catalog values are still Chinese text themselves.
 * Everything the model generates: answers, agent plans, tool descriptions, error text from the server.
 
 Confirmed on 1.0.102, 1.0.103 and 1.0.104 after launching the patched build: the interface is English, and
@@ -200,32 +223,41 @@ interface than the two builds before it. On 1.0.104 the report was that more tha
 English and the only Chinese left is in the promotional banners — copy that never goes through the
 translation catalogs, so the patch has nothing to rewrite there — and the translation was accepted as good
 enough to work with. Confirmed on 1.0.105 as well: the patched build was started on 26.12.2026 and the
-translation works. That report names no residual, so what is still Chinese in this build is stated here by
-measurement rather than by observation — 31 `label:` literals in `ui/menu.js` and 13 in `ui/tray.js`, with no
-locale lookup in either file, plus the 61 source strings out of 2 440 that have no English entry.
+translation works. That report names no residual, so what is still Chinese is stated here by measurement
+rather than by observation — 31 `label:` literals in `ui/menu.js` and 13 in `ui/tray.js`, with no occurrence
+of `locale` in either file, and the hardcoded literals listed above. **1.0.106 is patched and verified at the
+byte level but not yet relaunched**, so its visual check is outstanding; the archive was read back after the
+write and all five sites hold English (`getLanguage:async()=>"en-US"`, `ko-KR"],o="en-US"` in both bundles,
+`<html lang="en">` in both documents), 16 bytes differ from the untouched backup in 8 runs, and the header is
+bit-identical.
 
 ### Limitations and risks
 
 * **An update reverts the patch.** DuMate ships `electron-updater`, so after an update the interface
-  goes back to Chinese and the patched archive is replaced — the 1.0.101, 1.0.102, 1.0.103, 1.0.104 and
-  1.0.105
-  updates each overwrote `app.asar` and left no `app.asar.bak-orig` behind, and the update that produced
+  goes back to Chinese and the patched archive is replaced — the updates to 1.0.101, 1.0.102, 1.0.103,
+  1.0.104,
+  1.0.105 and 1.0.106
+  each overwrote `app.asar` and left no `app.asar.bak-orig` behind, and the update that produced
   1.0.101
   also moved the install from `%LOCALAPPDATA%\Programs\DuMate` to `C:\Program Files\DuMate`. At that
   point `patch` refuses to run against an unverified build by design — take the newest release that
   matches it (see **Releases**), or verify the literals yourself and use `--allow-unsupported-version`.
 * **Verified on Windows 11 x64 with DuMate 1.0.100 (build 585, frontend commit `d326b8150891`),
   DuMate 1.0.101 (build 613, `e94b5c988ab2`), DuMate 1.0.102 (build 652, `11f5821d10ea`), DuMate
-  1.0.103 (build 676, `5804e304717b`), DuMate 1.0.104 (build 678, `aef0d438ef99`) and DuMate 1.0.105
-  (build 704, `2425a0f28d3e`).** Other builds can
+  1.0.103 (build 676, `5804e304717b`), DuMate 1.0.104 (build 678, `aef0d438ef99`), DuMate 1.0.105
+  (build 704, `2425a0f28d3e`) and DuMate 1.0.106 (build 749, `15784c18f183`).** Other builds can
   rename the hashed JS chunks; the tool locates targets by literal content, not by fixed offsets, but it
   will report `missing` rather than guess if the code itself is restructured.
-* A minifier renaming the fallback constant — `n` became `o` in 1.0.103, and 1.0.104 and 1.0.105 kept it
-  — does not break the patch: rows 2 and 3 match any identifier and rewrite the locale literal only. What
+* A minifier renaming the fallback constant — `n` became `o` in 1.0.103, 1.0.104, 1.0.105 kept it, and in
+  1.0.106 the index bundle switched to `o` as well — does not break the patch: rows 2 and 3 match any
+  identifier and rewrite the locale literal only. What
   the tool cannot survive is a changed *construct*, and it says so instead of writing a partial patch.
   1.0.105 is the case worth knowing: it rebuilt the translation catalogs completely — five locale-keyed
   objects became five modules keyed by the Chinese source text — while the five patch sites did not change
   in kind at all. Locating targets by content is what turned that into a one-row release.
+  1.0.106 is the other case worth knowing: both bundles then used the same letter, so the matched text was
+  byte-identical in two files, and it was the per-target filename scope — not the pattern — that kept each
+  bundle's site its own.
 * Modifying files inside the vendor's install directory may **void support or violate the terms of
   use**. Keep the backup, and reconsider before patching a work or enterprise-managed machine.
 * This project is **not affiliated with, endorsed by, or connected to Baidu**. DuMate and related
@@ -235,19 +267,32 @@ locale lookup in either file, plus the 61 source strings out of 2 440 that have 
 ### About a Russian locale
 
 There is none to switch to. The main process lists `SUPPORTED_LOCALES = ['zh-CN','zh-TW','en','ja','ko']`
-(measured again in 1.0.105, in `build-ts-electron/bridge/ipc/locale/contract.js`) and returns
-`DEFAULT_LOCALE = 'zh-CN'` from `handlers.js`, while `createSetLocaleHandler` only validates its
-argument. A scan of all 642 frontend records of 1.0.105 — 94 273 686 bytes of payload — finds no `ru`
-locale code anywhere: zero occurrences of `"ru"`, `'ru'`, `` `ru` ``, `ru-RU`, `lang="ru"` or
-`locale:"ru"` (the 800 loose `"ru` hits across 19 text files are words like `"rupiah"` and
-`"runScripts"`). Cyrillic does appear in the text payload, but only as vendored lookup data — 2 876
-characters in three chunks: two `windows1251:{type:"_sbcs",chars:"…"}` code-page tables (1 371
-characters each) and one packed `Uint16Array` of code points (134). The `HTML_ENTITIES` name table and
-the multilingual worksheet-name branch that carried Cyrillic in 1.0.104 are not in 1.0.105 at all. None
-of it is a DuMate interface string.
+(re-read in 1.0.106, in `build-ts-electron/bridge/ipc/locale/contract.js`, 483 B — unchanged since the
+first measurement) and returns `DEFAULT_LOCALE = 'zh-CN'` from `handlers.js` (1 265 B), while
+`createSetLocaleHandler` only validates its
+argument. DuMate's own side of the frontend has exactly five locales: the `["zh-CN","zh-TW","en-US","ja-JP","ko-KR"]`
+literal occurs twice (the two bundles, 1.0.106), the catalog chunk holds five modules — en, ja, ko, zh-TW,
+zh-CN — and none of them is Russian.
 
-Every dictionary is keyed by the Chinese source string, so Russian is a translation project of 2 440
-strings per catalog, not a patch. This tool does not attempt it.
+Re-scanning all 734 `frontend/` records of 1.0.106 (105 415 095 bytes of payload, 265 of them text files,
+47 498 210 bytes) did change one sentence in these notes. Russian code strings are no longer absent from the
+payload: they are inside the **vendored Monaco editor**, which is not a DuMate locale. Nine
+`frontend/static/monaco/vs/nls.messages.*.js` bundles ship, including `nls.messages.ru.js` (538 578 B, which
+ends by setting `_VSCODE_NLS_LANGUAGE="ru"`), `tsWorker.js` carries TypeScript's diagnostic-locale list
+`["cs","de",…,"ru","tr","zh-cn","zh-tw"]`, and the keyboard-map tables in `workerMain.js` and `editor.main.js`
+have a `"ru"` key. Nothing selects them: `availableLanguages` and `vs/nls` occur **zero** times in text
+records outside `frontend/static/monaco/` across the whole archive, and Monaco's loader shim only requests
+`vs/nls.messages.<lang>` when the embedding page passes `config['vs/nls'].availableLanguages['*']`.
+
+Cyrillic does appear in the application chunks themselves, but only as vendored lookup data — 2 876 code
+points in four files: two `windows1251` code-page tables (1 371 characters each, `1787.8b81b4ff.js` and
+`7739.4430af94.js`), a packed `Uint16Array` of code points (70, `async/5582.a1458361.js` @778 942) and a
+Cyrillic-to-Latin transliteration table (`А:"A",Б:"B",В:"B",…`, 64 characters, `async/4172.ba63dedd.js`
+@498 459). None of it is a DuMate interface string.
+
+Every dictionary is keyed by the Chinese source string, and in 1.0.106 each holds 5 890 of them, so Russian
+is a translation project of 5 890 strings per catalog plus a sixth module, a `supportedLngs` entry, a
+resolver row and a settings option — not a patch. This tool does not attempt it.
 
 ### How it works
 
@@ -267,6 +312,7 @@ Each release is pinned to one verified DuMate build and is named after it:
 | English UI patch for DuMate 1.0.103 | `dumate-1.0.103` | 1.0.103 (build 676) |
 | English UI patch for DuMate 1.0.104 | `dumate-1.0.104` | 1.0.104 (build 678) |
 | English UI patch for DuMate 1.0.105 | `dumate-1.0.105` | 1.0.105 (build 704) |
+| English UI patch for DuMate 1.0.106 | `dumate-1.0.106` | 1.0.106 (build 749) |
 
 The version gate in `patch` accepts exactly the builds listed in `VERIFIED_BUILDS`, and each release
 says which of them it was cut for. When DuMate updates and the interface reverts to Chinese, take the
@@ -276,10 +322,11 @@ welcome, and re-running the literal search against the new archive is all a new 
 
 On the machine this patch was developed on, the 1.0.101 update moved the install from the per-user
 directory to `C:\Program Files` and removed the old copy together with its `app.asar.bak-orig`; the
-1.0.102, 1.0.103, 1.0.104 and 1.0.105 updates stayed in `C:\Program Files\DuMate` and still replaced the
-archive outright — 1.0.104 overwrote the patched 1.0.103, and 1.0.105 overwrote the patched 1.0.104 —
+1.0.102, 1.0.103, 1.0.104, 1.0.105 and 1.0.106 updates stayed in `C:\Program Files\DuMate` and still replaced the
+archive outright — 1.0.104 overwrote the patched 1.0.103, 1.0.105 overwrote the patched 1.0.104, and 1.0.106
+overwrote the patched 1.0.105 —
 leaving no backup again (`detect` reported
-`backup : none` on 1.0.105 before patching). That
+`backup : none` on 1.0.106 before patching, the sixth time). That
 is why `patch` checks which build a leftover backup belongs to and rolls it aside rather than trusting
 it.
 
@@ -312,22 +359,26 @@ Qwen Code.
 
 Хеш-имена чанков в строке 1 меняются от сборки к сборке (`8188.87e3b74d.js` в 1.0.100,
 `2932.35b7e50c.js` в 1.0.101, `2924.b15a9d12.js` в 1.0.102, `3120.27260411.js` в 1.0.103,
-`1084.b8a481c9.js` в 1.0.104, `3597.860acdcd.js` в 1.0.105), поэтому инструмент ищет литерал по
-содержимому, а не доверяет смещению.
+`1084.b8a481c9.js` в 1.0.104, `3597.860acdcd.js` в 1.0.105, `4350.b4c5e2db.js` в 1.0.106), поэтому
+инструмент ищет литерал по содержимому, а не доверяет смещению.
 
 `<id>` в строках 2 и 3 — это то однобуквенное имя, которое минификатор дал резервной константе в
-конкретной сборке: `a`/`n` в 1.0.100–1.0.102 и `a`/`o` в 1.0.103, 1.0.104 и 1.0.105. Эти два места ищутся по
+конкретной сборке: `a`/`n` в 1.0.100–1.0.102, `a`/`o` в 1.0.103, 1.0.104 и 1.0.105, `o`/`o` в 1.0.106. Эти два места ищутся по
 шаблону:
 имя переменной распознаётся, но не фиксируется и возвращается в архив байт в байт, поэтому переименование
 в следующей сборке сдвигает только литерал значения языка. Два бандла различаются по стабильным именам
-точек входа (`index.*.js` и `mcp-app.*.js`), а не по букве переменной.
+точек входа (`index.*.js` и `mcp-app.*.js`), а не по букве переменной. В 1.0.106 это разделение перестало
+быть косметикой: обе сборки использовали `o`, совпадающие фрагменты стали байт-идентичным текстом, и только
+привязка цели к имени файла не даёт одному бандлу забрать чужое место. Тест проверяет, что каждый бандл
+сообщает о своём собственном совпадении.
 
 Решающая — строка 1. Слой i18next в приложении спрашивает язык у платформенного объекта через
 `getLanguage()`, а эта функция возвращает строковый литерал и не читает никаких настроек.
 Строки 2 и 3 — резервные константы, которые используются, когда обращение к платформенному слою
 недоступно. Строки 4 и 5 приводят к согласованности атрибут `lang` у документа.
 
-В комментариях самой сборки 1.0.105 это сказано прямо: `setLocale` в preload сопровождён примечанием, что
+В комментариях самой сборки 1.0.106 это сказано прямо — перечитано в этой сборке, те же пути и те же размеры
+файлов: `setLocale` в preload сопровождён примечанием, что
 «`getLanguage` в настоящий момент зашит в h5-сборке», обработчик `get-locale` «на текущем этапе возвращает
 фиксированный язык по умолчанию», а `set-locale` «только проверяет целевой язык, без сохранения и без
 побочных эффектов». Вызов переключения в интерфейсе существует — он упирается в обработчик, который значение
@@ -337,15 +388,23 @@ Qwen Code.
 пересобирается**: заголовок, индекс файлов и все смещения остаются побитово идентичными, поэтому
 переадресовывать в архиве больше ничего не нужно. Полный английский словарь уже лежит в сборке, и в
 1.0.105 он только переехал: если в 1.0.103 и 1.0.104 пять словарей были объектами с ключом по коду
-локали (`"en-US": {…}`), то в 1.0.105 это пять отдельных модулей webpack внутри
-`frontend/static/js/3597.860acdcd.js`, где ключом служит китайская исходная строка. Английский модуль
-занимает 420 105 байт и содержит 2 379 пар: в 2 371 значении есть латинские буквы — у 22 из них они стоят
-рядом с иероглифами, — 6 значений состоят только из иероглифов, 2 — вообще без букв, 13 совпадают с ключом,
-пустых нет. В исходном словаре `zh-CN` 2 440 ключей, то есть у 61 исходной строки английского значения
-нет. 60 из этих 61 либо подставляют значение (`{{name}}`, `{{task}}`),
-либо называют что-то в китайских кавычках (`「…»`, `“…”`): это диалоги подтверждения у переноса задач и
-проектов, шаги подключения бота и один шаблон промпта на 575 символов; одна строка — обычная инструкция из
-того же подключения бота. Ничего машинно-догенерированного сюда не добавляется.
+локали (`"en-US": {…}`), то в 1.0.105 и 1.0.106 это пять отдельных модулей webpack — `3597.860acdcd.js` и
+`4350.b4c5e2db.js` соответственно, — где ключом служит китайская исходная строка. Измерено в 1.0.106
+разбором самого литерала: во всех пяти модулях **одни и те же 5 890 ключей**, все значения — строки, пустых
+нет, и английский модуль (431 140 байт) содержит перевод для каждой исходной строки. В нём 5 863 значения
+содержат латинские буквы, 23 всё ещё китайские (`搜索任务`, `项目删除成功` и названия языков `繁體中文`,
+`简体中文`, `日本語`, `한국어`, которые такими и должны быть), 4 вообще без букв, 39 совпадают с ключом.
+
+Это уточняет то, что здесь же было сказано про сборку 1.0.105: там словарь назван состоящим из 2 379 пар при
+2 440 исходных ключах, 61 строка объявлена непереведённой, и именно на них списан остаточный китайский. Число
+дал обход пар в кавычках, а минификатор оставляет девять ключей без кавычек — `__self__`, `bibili`, `chart`,
+`English`, `local`, `screenshot`, `App`, `App_id`, `Edge`, — потому что это корректные идентификаторы
+JavaScript; обход сбивается на первом же таком ключе и останавливается. Числа выше получены разбором объекта.
+Объяснение меняется, вывод остаётся: китайским после патча оказывается не то, чего в словаре нет, а то, что в
+словарь не попадает, — строковые литералы внутри фичевых чанков (996 литералов с иероглифами в 26 файлах
+frontend вне чанка словарей, из них 473 в `frontend/static/js/async/9949.b4e28480.js`, включая рекламные
+карточки вида `title:"搭子 全新升级！"`) и нативные меню с треем. Ничего машинно-догенерированного сюда не
+добавляется.
 
 ### Требования
 
@@ -386,7 +445,7 @@ node dumate-loc.js diff               # побайтовое сравнение 
 node dumate-loc.js restore            # пробный откат
 node dumate-loc.js restore --apply    # вернуть китайский
 node dumate-loc.js status --asar "D:\path\to\app.asar"   # явный путь к архиву
-npm test                              # 112 проверок гейта, мест патча, ротации копии и отказа
+npm test                              # 158 проверок гейта, мест патча, ротации копии и отказа
 ```
 
 Инструмент можно запускать повторно: уже переведённые места он пропускает, а если литерал не
@@ -405,12 +464,13 @@ npm test                              # 112 проверок гейта, мес�
 | qianfan-desktop-app 1.0.103 (build 676) | `5804e304717bc20c5229b92ad5cfa20b1425ed34` |
 | qianfan-desktop-app 1.0.104 (build 678) | `aef0d438ef991c432fbd9858958049847a170392` |
 | qianfan-desktop-app 1.0.105 (build 704) | `2425a0f28d3e3e3d58955517c25ac354643fbd68` |
+| qianfan-desktop-app 1.0.106 (build 749) | `15784c18f1832756fc369344ef40672b351a2334` |
 
 «Проверен» означает: архив прочитан, все пять литералов найдены в нём ровно по одному разу в тех же
 конструкциях, поэтому замены можно ставить уверенно. Сборка из списка принимается:
 
 ```
-verified build : qianfan-desktop-app 1.0.105 (build 704, h5 2425a0f28d3e)
+verified build : qianfan-desktop-app 1.0.106 (build 749, h5 15784c18f183)
 installed build: MATCHES a verified build
 ```
 
@@ -474,11 +534,19 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 
 * Системное меню приложения и меню в трее: их подписи записаны литералами в
   `build-ts-electron/ui/menu.js` (31 литерал `label:`) и `build-ts-electron/ui/tray.js` (13),
-  пересчитано в 1.0.105; в коде основного процесса Electron нет ни одного обращения к локали.
+  пересчитано в 1.0.106 при тех же размерах файлов, что и в 1.0.105 (4 658 Б и 6 737 Б);
+  в коде основного процесса Electron нет ни одного вхождения `locale`.
 * Фрейм песочницы A2UI: в `frontend/a2ui-sandbox/a2uiSandboxFrame.html` лежит третий
-  `<html lang="zh">`, который намеренно не является целью патча — оба места с атрибутом `lang`
-  заданы именами файлов, поэтому тег в чужом документе не меняется и не учитывается.
-* Китайские литералы в интерфейсе, которые проходят мимо словаря переводов.
+  `<html lang="zh">` (смещение 16 внутри файла, 30 003 953 в архиве для 1.0.106), который намеренно не
+  является целью патча — оба места с атрибутом `lang`
+  заданы именами файлов, поэтому тег в чужом документе не меняется и не учитывается. Так же не
+  затрагиваются три документа в `build-ts-electron/ui/` — `auth-drag-guide.html` (10 908 Б),
+  `cua-banner.html` (10 608 Б) и `screenshot-overlay/index.html` (8 293 Б), у каждого
+  `<html lang="zh-CN">` в смещении 16: это отдельные окна основного процесса, а не пропатченный рендерер.
+* Китайские литералы в интерфейсе, которые проходят мимо словаря переводов. В 1.0.106 это измеримо:
+  996 строковых литералов с иероглифами лежат в 26 файлах frontend вне чанка словарей — 473 в
+  `frontend/static/js/async/9949.b4e28480.js`, 155 в `4537.3eb81f1b.js`, 119 в самом пропатченном
+  `index.b826ca67.js`, — и ещё 23 значения английского словаря сами остаются китайскими.
 * Всё, что генерирует модель: ответы, планы агента, описания инструментов, ошибки с сервера.
 
 Проверено на 1.0.102, 1.0.103 и 1.0.104 после запуска пропатченной сборки: интерфейс английский, а
@@ -488,14 +556,19 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 остался только рекламный баннер — текст, который не проходит через словари переводов, поэтому патчу там
 нечего менять; перевод принят, работать можно. Проверено и на 1.0.105: пропатченная сборка запущена
 26.12.2026, перевод работает. В этом отзыве остаток не назван, поэтому то, что осталось китайским, здесь
-описано замером, а не наблюдением: 31 литерал `label:` в `ui/menu.js` и 13 в `ui/tray.js`, и в обоих файлах
-ни одного обращения к локали; плюс 61 исходная строка из 2 440 без английского перевода.
+описано замером, а не наблюдением: 31 литерал `label:` в `ui/menu.js` и 13 в `ui/tray.js`, где нет ни одного
+обращения к локали, плюс перечисленные выше захардкоженные литералы. **Сборка 1.0.106 пропатчена и сверена
+побайтно, но ещё не перезапущена**, поэтому её визуальная проверка впереди: после записи архив прочитан
+заново, во всех пяти местах английский (`getLanguage:async()=>"en-US"`, `ko-KR"],o="en-US"` в обоих бандлах,
+`<html lang="en">` в обоих документах), от нетронутой резервной копии отличаются 16 байт в 8 фрагментах, а
+заголовок совпадает побитно.
 
 ### Ограничения и риски
 
 * **Обновление приложения снимает патч.** В DuMate есть `electron-updater`: после обновления интерфейс
   возвращается к китайскому, а изменённый архив подменяется новым — обновления 1.0.101, 1.0.102,
-  1.0.103, 1.0.104 и 1.0.105 каждое перезаписало `app.asar` и не оставило `app.asar.bak-orig`, а обновление,
+  1.0.103, 1.0.104, 1.0.105 и 1.0.106, шестой раз подряд, каждое перезаписало `app.asar` и не оставило
+  `app.asar.bak-orig`, а обновление,
   которое
   принесло 1.0.101,
   ещё и перенесло установку из `%LOCALAPPDATA%\Programs\DuMate` в `C:\Program Files\DuMate`. На
@@ -504,18 +577,22 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
   `--allow-unsupported-version`.
 * **Проверено на Windows 11 x64 в сборках DuMate 1.0.100 (build 585, коммит фронтенда `d326b8150891`),
   1.0.101 (build 613, `e94b5c988ab2`), 1.0.102 (build 652, `11f5821d10ea`), 1.0.103 (build 676,
-  `5804e304717b`), 1.0.104 (build 678, `aef0d438ef99`) и 1.0.105 (build 704, `2425a0f28d3e`).**
+  `5804e304717b`), 1.0.104 (build 678, `aef0d438ef99`), 1.0.105 (build 704, `2425a0f28d3e`) и
+  1.0.106 (build 749, `15784c18f183`).**
   В других сборках могут измениться хеши в именах JS-чанков; инструмент ищет места по содержимому
   литерала, а не по жёстко заданным смещениям, но при перестройке кода сообщит `missing`, а не
   будет угадывать.
-* Переименование переменной резервного языка минификатором — в 1.0.103 `n` стало `o`, а в 1.0.104 и
-  1.0.105 буква осталась та же — патч не ломает:
+* Переименование переменной резервного языка минификатором — в 1.0.103 `n` стало `o`, в 1.0.104 и
+  1.0.105 буква осталась та же, а в 1.0.106 к `o` перешёл и index-бандл — патч не ломает:
   строки 2 и 3 совпадают с любым идентификатором, а меняется только литерал значения языка.
   Непреодолимо лишь изменение самой конструкции — и тогда инструмент сообщает об этом, вместо того
   чтобы ставить неполный патч. Сборка 1.0.105 показательна в обратную сторону: словари переводов
   пересобрали целиком (пять объектов с ключом по коду локали стали пятью модулями с ключом по
   китайской строке), а пять мест патча не изменились по форме нисколько — и здесь поиск по
-  содержимому превратил обновление в одну строку в списке.
+  содержимому превратил обновление в одну строку в списке. Сборка 1.0.106 показательна в другую:
+  в обоих бандлах буква оказалась одна и та же, совпадающий текст стал байт-в-байт одинаковым в двух
+  файлах, и каждое место сохранило свою файл-область только благодаря ограничению по имени файла, а
+  не благодаря самому образцу.
 * Правка файлов в каталоге вендора может **лишить вас поддержки или нарушить условия использования**.
   Держите резервную копию и подумайте дважды перед патчем рабочего или корпоративного компьютера.
 * Проект **не связан с Baidu и не одобрен ею**. DuMate и связанные названия — товарные знаки
@@ -531,19 +608,34 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 ### Русская локаль
 
 Её в приложении нет. В Electron-слое список поддерживаемых языков —
-`['zh-CN', 'zh-TW', 'en', 'ja', 'ko']` (сверено заново в 1.0.105, файл
-`build-ts-electron/bridge/ipc/locale/contract.js`), `handlers.js` возвращает `DEFAULT_LOCALE = 'zh-CN'`,
-а `createSetLocaleHandler` только проверяет аргумент. Скан всех 642 записей `frontend/` сборки 1.0.105
-(94 273 686 байт) не содержит кода `ru` вообще: ноль вхождений `"ru"`, `'ru'`, `` `ru` ``, `ru-RU`,
-`lang="ru"`, `locale:"ru"` (800 совпадений по `"ru` в 19 текстовых файлах — это слова вроде
-`"rupiah"` и `"runScripts"`). Кириллица в текстовой части тоже есть, но только как данные библиотек:
-2 876 символов в трёх чанках — две таблицы кодовой страницы вида `windows1251:{type:"_sbcs",chars:"…"}`
-по 1 371 символу и один упакованный `Uint16Array` кодовых точек (134 символа). Таблица имён
-`HTML_ENTITIES` и ветка `case"Листы"` многоязычного сопоставителя имён листов, которые давали кириллицу
-в 1.0.104, в 1.0.105 исчезли вовсе. Ничего перечисленного не относится к интерфейсу DuMate.
+`['zh-CN', 'zh-TW', 'en', 'ja', 'ko']` (сверено заново в 1.0.106, файл
+`build-ts-electron/bridge/ipc/locale/contract.js`, 483 Б — не менялся с первого замера), `handlers.js`
+(1 265 Б) возвращает `DEFAULT_LOCALE = 'zh-CN'`,
+а `createSetLocaleHandler` только проверяет аргумент. На стороне самого DuMate ровно пять локалей:
+литерал `["zh-CN","zh-TW","en-US","ja-JP","ko-KR"]` встречается дважды (два бандла, 1.0.106), в чанке
+словарей пять модулей — en, ja, ko, zh-TW, zh-CN — и ни один из них не русский.
 
-Ключами словарей выступают китайские исходные строки, поэтому русская локаль — это не переключатель,
-а самостоятельный перевод всего каталога: 2 440 строк в сборке 1.0.105. Этот инструмент его не делает.
+Перескан всех 734 записей `frontend/` в 1.0.106 (105 415 095 байт полезного содержимого, из них 265
+текстовых файлов на 47 498 210 байт) всё же изменил одну фразу в этих заметках. Русских строк в архиве
+больше не «ноль»: они лежат внутри **вшитого редактора Monaco** и локалью DuMate не являются. Там девять
+модулей `frontend/static/monaco/vs/nls.messages.*.js`, включая `nls.messages.ru.js` (538 578 Б, который в
+конце выставляет `_VSCODE_NLS_LANGUAGE="ru"`), список языков диагностик TypeScript `["cs","de",…,"ru","tr",
+"zh-cn","zh-tw"]` в `tsWorker.js` и клавиатурные таблицы с ключом `"ru"` в `workerMain.js` и `editor.main.js`.
+Ничего их не выбирает: `availableLanguages` и `vs/nls` не встречаются **ни разу** в текстовых записях вне
+`frontend/static/monaco/` во всём архиве, а загрузчик Monaco запрашивает `vs/nls.messages.<lang>` только если
+страница-владелец передала `config['vs/nls'].availableLanguages['*']`.
+
+Кириллица в самих чанках приложения есть, но только как данные библиотек — 2 876 кодовых точек в четырёх
+файлах: две таблицы кодовой страницы вида `windows1251:{type:"_sbcs",chars:"…"}` по 1 371 символу
+(`1787.8b81b4ff.js` и `7739.4430af94.js`), упакованный `Uint16Array` кодовых точек (70,
+`async/5582.a1458361.js` @778 942) и таблица транслитерации кириллицы в латиницу
+(`А:"A",Б:"B",В:"B",…`, 64 символа, `async/4172.ba63dedd.js` @498 459). Таблицы имён `HTML_ENTITIES` и
+ветки `case"Листы"` многоязычного сопоставителя имён листов, которые давали кириллицу в 1.0.104, эта перепись
+больше не находит. Ничего перечисленного не относится к интерфейсу DuMate.
+
+Ключами словарей выступают китайские исходные строки, и в 1.0.106 в каждом из них по 5 890 таких строк,
+поэтому русская локаль — это не переключатель, а перевод 5 890 строк на каталог плюс шестой модуль, запись в
+`supportedLngs`, строка в резолвере и пункт в настройках. Этот инструмент его не делает.
 
 ### Релизы
 
@@ -557,6 +649,7 @@ copy /y "%LOCALAPPDATA%\Programs\DuMate\resources\app.asar.bak-orig" "%LOCALAPPD
 | English UI patch for DuMate 1.0.103 | `dumate-1.0.103` | 1.0.103 (build 676) |
 | English UI patch for DuMate 1.0.104 | `dumate-1.0.104` | 1.0.104 (build 678) |
 | English UI patch for DuMate 1.0.105 | `dumate-1.0.105` | 1.0.105 (build 704) |
+| English UI patch for DuMate 1.0.106 | `dumate-1.0.106` | 1.0.106 (build 749) |
 
 Гейт версии в `patch` принимает ровно сборки из списка `VERIFIED_BUILDS`, и каждый релиз говорит, для
 какой из них выпущен. Когда DuMate обновится и интерфейс вернётся к китайскому, берите последний

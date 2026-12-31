@@ -22,12 +22,14 @@ const { execSync } = require('child_process');
 //
 // A target is either a literal pair (`zh`/`en`) or a pattern (`zhRe`) with the
 // `swap` to perform inside each match. Patterns exist because the minifier
-// renames the one-letter variable holding the fallback language: the MCP bundle
-// called it `n` in 1.0.100-1.0.102 and `o` in 1.0.103 through 1.0.105, with the
-// construct otherwise unchanged. Pinning the letter would report such a build as
-// `missing`, so the name is matched as any identifier and written back as
-// found. `fileRe` scopes a pattern to its own bundle, because the same
-// construct appears in more than one chunk and each one is a separate target.
+// renames the one-letter variable holding the fallback language: the main window
+// bundle called it `n` in 1.0.100-1.0.102 and `a` in 1.0.103-1.0.105, the MCP
+// bundle `n` then `o`, and in 1.0.106 both bundles landed on `o` at once, so the
+// two sites are now byte-identical text. Pinning a letter would report such a
+// build as `missing`, so the name is matched as any identifier and written back
+// as found. `fileRe` scopes a pattern to its own bundle: the same construct
+// appears in more than one chunk, each one a separate target, and without the
+// scope a build like 1.0.106 would offer the same bytes to both targets.
 // ---------------------------------------------------------------------------
 const TARGETS = [
   {
@@ -110,6 +112,12 @@ const VERIFIED_BUILDS = [
     version: '1.0.105',
     buildVersion: '704',
     frontendCommit: '2425a0f28d3e3e3d58955517c25ac354643fbd68',
+  },
+  {
+    name: 'qianfan-desktop-app',
+    version: '1.0.106',
+    buildVersion: '749',
+    frontendCommit: '15784c18f1832756fc369344ef40672b351a2334',
   },
 ];
 
